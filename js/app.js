@@ -30,10 +30,10 @@
   var STEPS = [
     { id: 'whatsapp', type: 'input',
       title: 'Qual é o seu WhatsApp?',
-      hint: 'É por ele que o especialista completa o seu diagnóstico.',
-      input: { type: 'tel', ac: 'tel-national', mode: 'numeric', ph: '(00) 00000-0000' },
-      err: 'Informe um WhatsApp válido com DDD.', consent: true,
-      ok: function (v) { var d = v.replace(/\D/g, ''); return (d.length === 10 || d.length === 11) && d[0] !== '0'; } },
+      hint: 'Digite o <b>DDD + celular</b>. O <b>+55</b> do Brasil já está incluído, não precisa digitar.',
+      input: { type: 'tel', ac: 'tel-national', mode: 'numeric', ph: 'DDD + número do WhatsApp', ddi: true },
+      err: 'Informe DDD + celular com 9 dígitos. Ex.: (11) 91234-5678', consent: true,
+      ok: function (v) { return phoneOk(v); } },
     { id: 'nome', type: 'input',
       title: 'Qual é o seu nome?',
       input: { type: 'text', ac: 'name', ph: 'Seu nome' },
@@ -72,14 +72,86 @@
                 answers: {}, stepStart: 0, formStart: 0, origin: '' };
   var quiz = $('#quiz'), body = $('#quizBody');
 
+  /* ---------------- WhatsApp: só celular brasileiro, (DDD) 9XXXX-XXXX ----------------
+     Na tela: [+55 fixo] [campo com DDD + celular]. O campo aceita no máximo 11 dígitos e o 3º dígito
+     (primeiro depois do DDD) tem que ser 9. Quem digita o 55 do país tem ele removido na hora; quem repete
+     o DDD tem o dígito recusado. Nos dois casos aparece um aviso.
+     Só quando o navegador autopreenche ou a pessoa cola o número inteiro (ex.: +55 11 91234-5678)
+     o 55 da frente é removido sozinho. */
+  var DDDS = ('11 12 13 14 15 16 17 18 19 21 22 24 27 28 31 32 33 34 35 37 38 41 42 43 44 45 46 47 48 49 ' +
+              '51 53 54 55 61 62 63 64 65 66 67 68 69 71 73 74 75 77 79 81 82 83 84 85 86 87 88 89 ' +
+              '91 92 93 94 95 96 97 98 99').split(' ');
+  function phoneDigits(v) { return String(v || '').replace(/\D/g, '').slice(0, 11); }
+  function phoneOk(v) {
+    var d = phoneDigits(v);
+    return d.length === 11 && DDDS.indexOf(d.slice(0, 2)) > -1 && d[2] === '9';
+  }
+  // Sempre no molde do celular (__) _____-____, preenchendo da esquerda para a direita
+  var PHONE_MASK = '(__) _____-____';
   function maskPhone(v) {
-    var d = v.replace(/\D/g, '').slice(0, 11);
-    if (d.length < 3) return d.length ? '(' + d : '';
-    if (d.length < 7) return '(' + d.slice(0, 2) + ') ' + d.slice(2);
-    if (d.length < 11) return '(' + d.slice(0, 2) + ') ' + d.slice(2, 6) + '-' + d.slice(6);
+    var d = phoneDigits(v);
+    if (!d) return '';
+    if (d.length <= 2) return '(' + d;
+    if (d.length <= 7) return '(' + d.slice(0, 2) + ') ' + d.slice(2);
     return '(' + d.slice(0, 2) + ') ' + d.slice(2, 7) + '-' + d.slice(7);
   }
-  function phoneE164() { return '+55' + (state.answers.whatsapp || '').replace(/\D/g, ''); }
+  var FLAG_BR = '<svg viewBox="0 0 28 20" aria-hidden="true"><rect width="28" height="20" rx="3" fill="#229e45"/><path d="M14 2.5 25.5 10 14 17.5 2.5 10z" fill="#f8e509"/><circle cx="14" cy="10" r="4.6" fill="#2b49a3"/></svg>';
+  function phoneField(step) {
+    var f = step.input;
+    return '<div class="field field-phone"><div class="phone">' +
+      '<span class="ddi" title="Brasil (+55)">' + FLAG_BR + '<b>+55</b></span>' +
+      '<div class="ph-in"><input id="f_' + step.id + '" name="' + step.id + '" type="' + f.type + '" inputmode="' + f.mode + '" autocomplete="' + f.ac + '" placeholder="' + f.ph + '" aria-describedby="tip_' + step.id + '">' +
+      '<span class="ghost" aria-hidden="true"></span></div></div><div class="err"></div><div class="tip" id="tip_' + step.id + '" aria-live="polite"></div></div>';
+  }
+  function setupPhone(el, step, input, wrap) {
+    var tipBox = $('.tip', el), ghost = $('.ghost', el), typed = false, prev = '';
+    function setTip(t) { tipBox.textContent = t; wrap.classList.toggle('has-tip', !!t); }
+    // Molde (__) _____-____ desenhado por trás do texto: o que já foi digitado fica invisível nele
+    function drawMask() {
+      var v = input.value;
+      ghost.innerHTML = '<span class="t">' + v + '</span>' + PHONE_MASK.slice(v.length);
+      wrap.classList.toggle('masking', document.activeElement === input || !!v);
+    }
+    input.addEventListener('focus', drawMask);
+    input.addEventListener('blur', drawMask);
+
+    if (state.answers[step.id]) {
+      input.value = maskPhone(state.answers[step.id]); prev = phoneDigits(input.value);
+      wrap.classList.toggle('valid', phoneOk(input.value));
+    }
+    drawMask();
+    input.addEventListener('input', function () {
+      var d = input.value.replace(/\D/g, '').replace(/^0+/, ''), tip = '';
+      // Colou ou autopreencheu o número inteiro: tira o 55 do país
+      if (d.length - prev.length > 1 && d.length > 11 && d.slice(0, 2) === '55') d = d.slice(2);
+      // Depois do DDD só entra 9: barra o 55 digitado e o DDD repetido
+      // (55 seguido de algo que não é 9 só pode ser o código do país: ele sai e a pessoa segue digitando o DDD)
+      if (d.length >= 3 && d[2] !== '9' && d.slice(0, 2) === '55') {
+        d = d.slice(2);
+        tip = 'O +55 já está incluído, não precisa digitar. Continue pelo DDD.';
+      }
+      if (d.length >= 3 && d[2] !== '9') {
+        d = d.slice(0, 2) + d.slice(2).replace(/^[^9]+/, '');
+        tip = 'Depois do DDD, o celular começa com 9. Não precisa repetir o DDD.';
+      }
+      d = d.slice(0, 11);
+      input.value = maskPhone(d); prev = d; drawMask();
+      if (tip) setTip(tip); else if (d.length < 3 || d.length === 11) setTip('');
+      wrap.classList.remove('invalid');
+      wrap.classList.toggle('valid', phoneOk(d));
+      if (!typed) { typed = true; track('form_field_start', { form_id: FORM_ID, field_name: step.id }); }
+    });
+    return {
+      value: function () { return input.value.trim(); },
+      first: function () { return input; },
+      error: function () {
+        var d = phoneDigits(input.value);
+        if (d.length >= 2 && DDDS.indexOf(d.slice(0, 2)) < 0) return 'DDD inválido. Confira o DDD da sua cidade.';
+        return 'Informe DDD + celular com 9 dígitos. Ex.: (11) 91234-5678';
+      }
+    };
+  }
+  function phoneE164() { return '+55' + phoneDigits(state.answers.whatsapp); }
   // Formato do Google (Enhanced Conversions); o mesmo objeto alimenta a Correspondência Avançada do Meta.
   // O hash é feito pelas tags no GTM.
   function userData() {
@@ -248,33 +320,37 @@
     el.setAttribute('data-cm-ignore', ''); // ClickMetrics: o lead é enviado manualmente no finish()
     var f = step.input;
     el.innerHTML = '<h2><label for="f_' + step.id + '">' + step.title + '</label></h2><p class="hint">' + (step.hint || '') + '</p>' +
+      (f.ddi ? phoneField(step) :
       '<div class="field"><input id="f_' + step.id + '" name="' + step.id + '" type="' + f.type + '" autocomplete="' + f.ac + '" placeholder="' + f.ph + '"' +
-      (f.mode ? ' inputmode="' + f.mode + '"' : '') + '><div class="err">' + step.err + '</div></div>' +
+      (f.mode ? ' inputmode="' + f.mode + '"' : '') + '><div class="err">' + step.err + '</div></div>') +
       '<button class="btn btn-block" type="submit">' + (step.cta || 'Continuar') + ' ' + ARROW + '</button>' +
       (step.optional ? '<button class="link-btn skip" type="button">Pular esta etapa</button>' : '') +
       (step.consent ? '<p class="privacy">Ao continuar, você concorda em receber o contato da ChatClean pelo WhatsApp. <a href="' + C.privacyUrl + '" target="_blank" rel="noopener">Política de Privacidade</a>.</p>' : '');
 
     var input = el.elements[step.id], wrap = $('.field', el), typed = false;
-    if (state.answers[step.id]) { input.value = state.answers[step.id]; wrap.classList.add('valid'); }
-    input.addEventListener('input', function () {
-      if (step.id === 'whatsapp') input.value = maskPhone(input.value);
-      wrap.classList.remove('invalid');
-      wrap.classList.toggle('valid', step.ok(input.value.trim()));
-      if (!typed) { typed = true; track('form_field_start', { form_id: FORM_ID, field_name: step.id }); }
-    });
+    var phone = f.ddi ? setupPhone(el, step, input, wrap) : null;
+    if (!phone) {
+      if (state.answers[step.id]) { input.value = state.answers[step.id]; wrap.classList.add('valid'); }
+      input.addEventListener('input', function () {
+        wrap.classList.remove('invalid');
+        wrap.classList.toggle('valid', step.ok(input.value.trim()));
+        if (!typed) { typed = true; track('form_field_start', { form_id: FORM_ID, field_name: step.id }); }
+      });
+    }
     if (step.optional) $('.skip', el).addEventListener('click', function () { complete(step, ''); });
     el.addEventListener('submit', function (e) {
       e.preventDefault();
-      var v = input.value.trim();
+      var v = phone ? phone.value() : input.value.trim();
       if (!(step.optional && !v) && !step.ok(v)) {
+        if (phone) $('.err', el).textContent = phone.error();
         wrap.classList.add('invalid');
         track('form_field_error', { form_id: FORM_ID, field_name: step.id, step_number: state.i + 1 });
-        input.focus();
+        (phone ? phone.first() : input).focus();
         return;
       }
-      complete(step, v);
+      complete(step, phone ? maskPhone(v) : v);
     });
-    setTimeout(function () { input.focus(); }, 80);
+    setTimeout(function () { (phone ? phone.first() : input).focus(); }, 80);
     return el;
   }
 
