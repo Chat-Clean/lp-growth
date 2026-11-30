@@ -158,6 +158,7 @@
       state.partialSent = true;
       var meta = CC.metaIds();
       track('lead_partial', { form_id: FORM_ID, event_id: CC.uid('partial'), fbp: meta.fbp, fbc: meta.fbc, user_data: userData() });
+      try { window.cm && cm('identify', { phone: phoneE164() }, { consent: true }); } catch (e) {}
     }
     if (last) state.leadEventId = CC.uid('lead'); // mesmo ID no Pixel e na API de Conversões para deduplicar
 
@@ -207,6 +208,13 @@
 
   function finish(lead) {
     state.submitted = true;
+    // ClickMetrics: cria o lead de origem site com os dados completos
+    try {
+      if (window.cm) {
+        cm('identify', { email: lead.email, phone: lead.whatsapp, name: lead.nome }, { consent: true, form: true });
+        cm('track', 'lead_completo', { segmento: lead.segmento, atendentes: lead.atendentes, volume: lead.volume_atendimentos, dor: lead.principal_dor });
+      }
+    } catch (e) {}
     // Conversão principal: lead completo
     track('generate_lead', {
       form_id: FORM_ID,
@@ -237,6 +245,7 @@
   function renderInput(step) {
     var el = document.createElement('form');
     el.className = 'step step-input'; el.noValidate = true;
+    el.setAttribute('data-cm-ignore', ''); // ClickMetrics: o lead é enviado manualmente no finish()
     var f = step.input;
     el.innerHTML = '<h2><label for="f_' + step.id + '">' + step.title + '</label></h2><p class="hint">' + (step.hint || '') + '</p>' +
       '<div class="field"><input id="f_' + step.id + '" name="' + step.id + '" type="' + f.type + '" autocomplete="' + f.ac + '" placeholder="' + f.ph + '"' +
