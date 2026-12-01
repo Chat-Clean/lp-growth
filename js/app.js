@@ -241,19 +241,13 @@
   /* ---------------- Lead: persistência e webhook ----------------
      A cada etapa concluída o lead é reenviado com o mesmo lead_id (o destino deve fazer upsert por lead_id).
      stage = 'partial' enquanto o formulário não terminou, 'complete' na última etapa. */
-  // A tabela lp_forms_leads ainda não tem coluna "empresa": até ela existir, a empresa vai junto do nome,
-  // que é atualizado a cada etapa e aparece na nota do CRM ("Nome: João Silva · Empresa: Loja X").
-  // O template de retomada usa só a primeira palavra do nome, então continua "Olá, João".
-  function dbLead(lead) {
-    if (!lead.empresa) return lead;
-    return Object.assign({}, lead, { nome: (lead.nome + ' · Empresa: ' + lead.empresa).slice(0, 120) });
-  }
-
+  // empresa e funnel vão para as colunas empresa e funil de lp_forms_leads (migração 20261201).
   function saveLead(stage, lastStep) {
     var a = state.answers, meta = CC.metaIds();
     var lead = {
       lead_id: CC.leadId, stage: stage, last_step: lastStep, steps_total: STEPS.length,
       event_id: state.leadEventId, visitor_id: CC.visitorId, updated_at: new Date().toISOString(),
+      funnel: C.funnel,
       whatsapp: phoneE164(), nome: a.nome || '', empresa: a.empresa || '', email: (a.email || '').toLowerCase(), atendentes: a.atendentes || '',
       volume_atendimentos: a.volume_atendimentos || '', segmento: a.segmento || '', principal_dor: a.principal_dor || '',
       attribution: CC.attr.session, first_touch: CC.attr.first,
@@ -265,7 +259,7 @@
       fetch(C.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/lp_forms_salvar_lead', {
         method: 'POST', keepalive: true,
         headers: { 'Content-Type': 'application/json', apikey: C.supabaseAnonKey, Authorization: 'Bearer ' + C.supabaseAnonKey },
-        body: JSON.stringify({ p_lead: dbLead(lead) })
+        body: JSON.stringify({ p_lead: lead })
       })
         .then(function (r) { track('lead_delivery', { delivery_target: 'supabase', lead_stage: stage, last_step: lastStep, delivery_status: r.ok ? 'success' : 'http_' + r.status }); })
         .catch(function () { track('lead_delivery', { delivery_target: 'supabase', lead_stage: stage, last_step: lastStep, delivery_status: 'network_error' }); });

@@ -1113,11 +1113,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     };
     CC.sset('sessionStorage', 'cc_lead', JSON.stringify(lead));
     // Supabase: upsert por lead_id, igual à LP principal. O banco só aceita lead com WhatsApp válido,
-    // então nas etapas anteriores ao WhatsApp nada é enviado. Empresa e LP de origem vão dentro de
-    // attribution (jsonb) porque a tabela ainda não tem colunas próprias para elas.
+    // então nas etapas anteriores ao WhatsApp nada é enviado. empresa, funnel e lp_variant vão para as
+    // colunas empresa, funil e lp_variant (migração 20261201); lp segue em attribution por compatibilidade.
     if (C.supabaseUrl && C.supabaseAnonKey && /^\+55[1-9]\d{9,10}$/.test(lead.whatsapp)) {
       var dbLead = Object.assign({}, lead, {
-        attribution: Object.assign({}, CC.attr.session, { lp: 'black_november', empresa: lead.empresa })
+        attribution: Object.assign({}, CC.attr.session, { lp: 'black_november' })
       });
       fetch(C.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/lp_forms_salvar_lead', {
         method: 'POST', keepalive: true,

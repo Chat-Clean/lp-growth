@@ -57,8 +57,13 @@ const DOR: Record<string, string> = {
   falta_organizacao: "Perco clientes por falta de organização",
   quero_automatizar: "Quero automatizar parte do atendimento",
 };
+// Coluna funil de lp_forms_leads (CC_CONFIG.funnel de cada LP).
+const FUNIS: Record<string, string> = {
+  chatclean_lp_quiz: "LP principal (diagnóstico)",
+  chatclean_lp_black: "Black November",
+};
 const ETAPAS: Record<string, string> = {
-  whatsapp: "WhatsApp", nome: "Nome", atendentes: "Quantidade de atendentes",
+  whatsapp: "WhatsApp", nome: "Nome", empresa: "Empresa", atendentes: "Quantidade de atendentes",
   volume_atendimentos: "Volume de atendimentos", segmento: "Segmento", principal_dor: "Principal dor", email: "E-mail",
 };
 
@@ -86,6 +91,7 @@ function montarEnvio(d: Lead) {
     "",
     "WhatsApp: " + number,
     "Nome: " + txt(d.nome),
+    "Empresa: " + txt(d.empresa),
     "Atendentes: " + txt(d.atendentes, ATENDENTES),
     "Atendimentos por dia: " + txt(d.volume_atendimentos, VOLUME),
     "Segmento: " + txt(d.segmento, SEGMENTO),
@@ -95,6 +101,7 @@ function montarEnvio(d: Lead) {
     completo
       ? "Respondeu todas as etapas."
       : `Última etapa respondida: ${ETAPAS[etapa] ?? etapa} (de ${d.steps_total ?? 7} etapas)`,
+    "LP: " + (FUNIS[d.funil] ?? txt(d.funil)),
     "Origem: " + origem,
     "Protocolo: " + d.lead_id,
   ].join("\n");
