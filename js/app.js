@@ -24,7 +24,7 @@
   }
 
   /* ---------------- Etapas ----------------
-     Ordem: contato primeiro (WhatsApp, nome, empresa, e-mail, todos obrigatórios) e depois qualificação (tamanho, volume, segmento, dor).
+     Ordem: WhatsApp (o lead parcial nasce aqui) → quem é a pessoa (nome, cargo) → a empresa (nome, segmento, equipe, volume) → dor → e-mail.
      Assim que o WhatsApp é informado o lead já existe como "parcial" e pode ser repescado pela automação.
      O id de cada etapa é também o nome do campo no lead enviado ao webhook. */
   var STEPS = [
@@ -39,33 +39,38 @@
       input: { type: 'text', ac: 'name', ph: 'Seu nome' },
       err: 'Informe o seu nome.',
       ok: function (v) { return v.length >= 2; } },
+    { id: 'cargo', type: 'single',
+      title: 'Qual é o seu cargo na empresa?',
+      options: [['dono_socio', 'Dono(a) ou sócio(a)'], ['gestor', 'Gerente ou coordenador(a)'],
+                ['atendente_vendedor', 'Atendente ou vendedor(a)'], ['autonomo', 'Autônomo(a), trabalho sozinho(a)'],
+                ['sem_empresa', 'Não tenho empresa']] },
     { id: 'empresa', type: 'input',
       title: 'Qual é o nome da sua empresa?',
       input: { type: 'text', ac: 'organization', ph: 'Nome da empresa' },
       err: 'Informe o nome da sua empresa.',
       ok: function (v) { return v.length >= 2; } },
-    { id: 'email', type: 'input',
-      title: 'Qual é o seu melhor e-mail?',
-      input: { type: 'email', ac: 'email', mode: 'email', ph: 'voce@empresa.com.br' },
-      err: 'Informe um e-mail válido.',
-      ok: function (v) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v); } },
-    { id: 'atendentes', type: 'single',
-      title: 'Quantas pessoas atendem clientes na sua empresa hoje?',
-      options: [['1', 'Só eu'], ['2-5', '2 a 5'], ['6-10', '6 a 10'], ['11-20', '11 a 20'], ['21+', 'Mais de 20']] },
-    { id: 'volume_atendimentos', type: 'single',
-      title: 'Em média, quantos atendimentos sua empresa recebe por dia?',
-      options: [['ate_50', 'Até 50'], ['50_100', 'De 50 a 100'], ['mais_100', 'Mais de 100'], ['nao_sei', 'Não consigo contar']] },
     { id: 'segmento', type: 'single',
       title: 'Qual é o segmento da sua empresa?',
       options: [['advocacia', 'Escritório de advocacia'], ['industria', 'Indústria'], ['varejo', 'Varejo / loja'],
                 ['mercado', 'Mercado / supermercado'], ['saude', 'Clínica / saúde'], ['servicos', 'Serviços'], ['outro', 'Outro']] },
+    { id: 'atendentes', type: 'single',
+      title: 'Quantos vendedores / atendentes sua empresa tem hoje?',
+      options: [['2-5', '2 a 5'], ['6-10', '6 a 10'], ['11-20', '11 a 20'], ['21+', 'Mais de 20'], ['1', 'Só eu']] },
+    { id: 'volume_atendimentos', type: 'single',
+      title: 'Em média, quantos atendimentos sua empresa recebe por dia?',
+      options: [['ate_50', 'Até 50'], ['50_100', 'De 50 a 100'], ['mais_100', 'Mais de 100'], ['nao_sei', 'Não consigo contar']] },
     { id: 'principal_dor', type: 'single',
       title: 'Hoje, qual é a sua principal dor no atendimento?',
       options: [['nao_sei_conversao', 'Não sei quantos leads viram vendas'],
                 ['demora_resposta', 'Minha equipe demora para responder'],
                 ['sem_acompanhamento', 'Não consigo acompanhar todos os atendimentos'],
                 ['falta_organizacao', 'Perco clientes por falta de organização'],
-                ['quero_automatizar', 'Quero automatizar parte do atendimento']] }
+                ['quero_automatizar', 'Quero automatizar parte do atendimento']] },
+    { id: 'email', type: 'input',
+      title: 'Qual é o seu melhor e-mail?',
+      input: { type: 'email', ac: 'email', mode: 'email', ph: 'voce@empresa.com.br' },
+      err: 'Informe um e-mail válido.',
+      ok: function (v) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v); } }
   ];
 
   var state = { i: -1, resume: 0, started: false, submitted: false, partialSent: false, leadEventId: '',
@@ -234,6 +239,9 @@
     }
     if (last) state.leadEventId = CC.uid('lead'); // mesmo ID no Pixel e na API de Conversões para deduplicar
 
+    // Desqualificação: quem não tem empresa encerra o formulário aqui (sem Lead para a Meta)
+    if (step.id === 'cargo' && value === 'sem_empresa') return disqualify(step, value);
+
     var lead = saveLead(last ? 'complete' : 'partial', step.id);
     if (last) finish(lead); else go(state.i + 1);
   }
@@ -248,7 +256,7 @@
       lead_id: CC.leadId, stage: stage, last_step: lastStep, steps_total: STEPS.length,
       event_id: state.leadEventId, visitor_id: CC.visitorId, updated_at: new Date().toISOString(),
       funnel: C.funnel,
-      whatsapp: phoneE164(), nome: a.nome || '', empresa: a.empresa || '', email: (a.email || '').toLowerCase(), atendentes: a.atendentes || '',
+      whatsapp: phoneE164(), nome: a.nome || '', empresa: a.empresa || '', email: (a.email || '').toLowerCase(), cargo: a.cargo || '', atendentes: a.atendentes || '',
       volume_atendimentos: a.volume_atendimentos || '', segmento: a.segmento || '', principal_dor: a.principal_dor || '',
       attribution: CC.attr.session, first_touch: CC.attr.first,
       fbp: meta.fbp, fbc: meta.fbc, page_url: location.href, user_agent: navigator.userAgent
@@ -272,13 +280,38 @@
     return lead;
   }
 
+  /* ---------------- Lead desqualificado ----------------
+     Fica salvo com stage = 'disqualified' (a automação de retomada não deve chamar esse lead),
+     não dispara generate_lead nem cria lead no ClickMetrics, e vê uma tela de encerramento sem o botão do comercial. */
+  function disqualify(step, reason) {
+    state.submitted = true;
+    var lead = saveLead('disqualified', step.id);
+    track('lead_desqualificado', { form_id: FORM_ID, disqualify_reason: reason, step_number: state.i + 1, step_name: step.id,
+      form_time_seconds: Math.round((Date.now() - state.formStart) / 1000), cta_location: state.origin });
+    try { window.cm && cm('track', 'lead_desqualificado', { motivo: reason }); } catch (e) {}
+    showDisqualified(lead);
+  }
+  function showDisqualified(lead) {
+    quiz.classList.add('open'); document.body.classList.add('locked');
+    quiz.classList.add('is-done');
+    $('#barFill').style.width = '100%';
+    $('#sticky').style.display = 'none';
+    var first = (lead.nome || '').split(/\s+/)[0];
+    first = first.charAt(0).toUpperCase() + first.slice(1);
+    body.innerHTML = '<div class="step done">' +
+      '<h2>Obrigado' + (first ? ', ' + escapeHtml(first) : '') + '!</h2>' +
+      '<p>A ChatClean foi feita para empresas que atendem clientes pelo WhatsApp.</p>' +
+      '<p>Quando você abrir a sua empresa, vamos adorar ajudar no seu atendimento.</p></div>';
+    quiz.scrollTop = 0;
+  }
+
   function finish(lead) {
     state.submitted = true;
     // ClickMetrics: cria o lead de origem site com os dados completos
     try {
       if (window.cm) {
         cm('identify', { email: lead.email, phone: lead.whatsapp, name: lead.nome }, { consent: true, form: true });
-        cm('track', 'lead_completo', { segmento: lead.segmento, atendentes: lead.atendentes, volume: lead.volume_atendimentos, dor: lead.principal_dor });
+        cm('track', 'lead_completo', { cargo: lead.cargo, segmento: lead.segmento, atendentes: lead.atendentes, volume: lead.volume_atendimentos, dor: lead.principal_dor });
       }
     } catch (e) {}
     // Conversão principal: lead completo
@@ -291,6 +324,7 @@
       lead_volume_atendimentos: lead.volume_atendimentos,
       lead_segmento: lead.segmento,
       lead_principal_dor: lead.principal_dor,
+      lead_cargo: lead.cargo,
       form_time_seconds: Math.round((Date.now() - state.formStart) / 1000),
       cta_location: state.origin,
       fbp: lead.fbp, fbc: lead.fbc,
@@ -406,7 +440,7 @@
       clicks++;
       track('whatsapp_click', {
         event_id: CC.uid('wa'), click_location: 'thank_you', click_count: clicks,
-        lead_segmento: lead.segmento, lead_atendentes: lead.atendentes, lead_principal_dor: lead.principal_dor,
+        lead_segmento: lead.segmento, lead_atendentes: lead.atendentes, lead_principal_dor: lead.principal_dor, lead_cargo: lead.cargo,
         time_to_click_seconds: Math.round((Date.now() - shownAt) / 1000)
       });
     });
@@ -422,6 +456,8 @@
   var savedLead = JSON.parse(CC.sget('sessionStorage', 'cc_lead') || 'null');
   if (savedLead && savedLead.stage === 'complete') {
     state.submitted = true; state.started = true; showDone(savedLead, true);
+  } else if (savedLead && savedLead.stage === 'disqualified') {
+    state.submitted = true; state.started = true; showDisqualified(savedLead);
   } else if (savedLead) {
     state.partialSent = true;
     STEPS.forEach(function (s) {
