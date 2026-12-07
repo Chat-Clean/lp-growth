@@ -44,6 +44,11 @@ function dataDoFormulario(d: Lead): string {
   return quando.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Fortaleza" });
 }
 
+// Cargo (LP principal desde 02/12). "Não tenho empresa" vira stage disqualified e não chega aqui.
+const CARGO: Record<string, string> = {
+  dono_socio: "Dono(a) ou sócio(a)", gestor: "Gerente ou coordenador(a)", atendente_vendedor: "Atendente ou vendedor(a)",
+  autonomo: "Autônomo(a), trabalha sozinho(a)", sem_empresa: "Não tem empresa",
+};
 const ATENDENTES: Record<string, string> = { "1": "Só eu", "2-5": "2 a 5", "6-10": "6 a 10", "11-20": "11 a 20", "21+": "Mais de 20" };
 const VOLUME: Record<string, string> = { ate_50: "Até 50", "50_100": "De 50 a 100", mais_100: "Mais de 100", nao_sei: "Não consigo contar" };
 const SEGMENTO: Record<string, string> = {
@@ -56,6 +61,8 @@ const DOR: Record<string, string> = {
   sem_acompanhamento: "Não consigo acompanhar todos os atendimentos",
   falta_organizacao: "Perco clientes por falta de organização",
   quero_automatizar: "Quero automatizar parte do atendimento",
+  fora_horario: "Perco quem chama fora do horário",
+  base_parada: "Tenho uma base de contatos parada",
 };
 // Coluna funil de lp_forms_leads (CC_CONFIG.funnel de cada LP).
 const FUNIS: Record<string, string> = {
@@ -63,7 +70,7 @@ const FUNIS: Record<string, string> = {
   chatclean_lp_black: "Black November",
 };
 const ETAPAS: Record<string, string> = {
-  whatsapp: "WhatsApp", nome: "Nome", empresa: "Empresa", atendentes: "Quantidade de atendentes",
+  whatsapp: "WhatsApp", nome: "Nome", cargo: "Cargo", empresa: "Empresa", atendentes: "Quantidade de atendentes",
   volume_atendimentos: "Volume de atendimentos", segmento: "Segmento", principal_dor: "Principal dor", email: "E-mail",
 };
 
@@ -91,6 +98,7 @@ function montarEnvio(d: Lead) {
     "",
     "WhatsApp: " + number,
     "Nome: " + txt(d.nome),
+    "Cargo: " + txt(d.cargo, CARGO),
     "Empresa: " + txt(d.empresa),
     "Atendentes: " + txt(d.atendentes, ATENDENTES),
     "Atendimentos por dia: " + txt(d.volume_atendimentos, VOLUME),
