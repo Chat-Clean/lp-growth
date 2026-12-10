@@ -305,6 +305,13 @@
     quiz.scrollTop = 0;
   }
 
+  // A = dono/sócio ou gestor com 2 ou mais atendentes. B = qualquer outro lead que chegou ao fim.
+  function leadTier(lead) {
+    var decide = lead.cargo === 'dono_socio' || lead.cargo === 'gestor';
+    var equipe = ['2-5', '6-10', '11-20', '21+'].indexOf(lead.atendentes) > -1;
+    return decide && equipe ? 'A' : 'B';
+  }
+
   function finish(lead) {
     state.submitted = true;
     // ClickMetrics: cria o lead de origem site com os dados completos
@@ -328,8 +335,27 @@
       form_time_seconds: Math.round((Date.now() - state.formStart) / 1000),
       cta_location: state.origin,
       fbp: lead.fbp, fbc: lead.fbc,
+      lead_tier: leadTier(lead),
       user_data: userData()
     });
+    // Lead A (dono/sócio ou gestor + 2 ou mais atendentes): evento próprio para otimizar a Meta só com esse perfil.
+    // Usa o mesmo event_id do generate_lead, então se as duas tags mandarem Lead para a Meta ela deduplica.
+    if (leadTier(lead) === 'A') {
+      track('lead_qualificado', {
+        form_id: FORM_ID,
+        event_id: lead.event_id,
+        lead_tier: 'A',
+        lead_atendentes: lead.atendentes,
+        lead_volume_atendimentos: lead.volume_atendimentos,
+        lead_segmento: lead.segmento,
+        lead_principal_dor: lead.principal_dor,
+        lead_cargo: lead.cargo,
+        cta_location: state.origin,
+        fbp: lead.fbp, fbc: lead.fbc,
+        user_data: userData()
+      });
+      try { if (window.cm) cm('track', 'lead_qualificado', { cargo: lead.cargo, atendentes: lead.atendentes }); } catch (e) {}
+    }
     // Transição curta antes da tela final (a conversão já foi registrada acima)
     quiz.classList.add('is-done');
     $('#barFill').style.width = '100%';
