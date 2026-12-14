@@ -24,54 +24,62 @@
   }
 
   /* ---------------- Etapas ----------------
-     Ordem: WhatsApp (o lead parcial nasce aqui) → quem é a pessoa (nome, cargo) → a empresa (nome, segmento, equipe, volume) → dor → e-mail.
-     Assim que o WhatsApp é informado o lead já existe como "parcial" e pode ser repescado pela automação.
-     O id de cada etapa é também o nome do campo no lead enviado ao webhook. */
+     Ordem: equipe → cargo (os dois filtros) → empresa → segmento → dor → nome → e-mail (opcional) → WhatsApp.
+     O WhatsApp é a última pergunta: só vira lead (Supabase, CRM e conversão) quem termina o formulário.
+     Quem marca "Só eu" ou "Não tenho empresa" encerra ali, sem lead e sem conversão.
+     O id de cada etapa é também o nome do campo no lead enviado ao Supabase. */
   var STEPS = [
-    { id: 'whatsapp', type: 'input',
-      title: 'Qual é o seu WhatsApp?',
-      hint: 'Digite o <b>DDD + celular</b>. O <b>+55</b> do Brasil já está incluído, não precisa digitar.',
-      input: { type: 'tel', ac: 'tel-national', mode: 'numeric', ph: 'DDD + número do WhatsApp', ddi: true },
-      err: 'Informe DDD + celular com 9 dígitos. Ex.: (11) 91234-5678', consent: true,
-      ok: function (v) { return phoneOk(v); } },
+    { id: 'atendentes', type: 'single',
+      title: 'Quantas pessoas respondem o WhatsApp da sua empresa hoje, contando com você?',
+      options: [['2-5', '2 a 5'], ['6-10', '6 a 10'], ['11+', 'Mais de 10'], ['1', 'Só eu']] },
+    { id: 'cargo', type: 'single',
+      title: 'Qual é o seu cargo na empresa?',
+      options: [['dono_socio', 'Dono(a) ou sócio(a)'], ['gestor', 'Gerente ou coordenador(a)'],
+                ['atendente_vendedor', 'Atendente ou vendedor(a)'], ['sem_empresa', 'Não tenho empresa']] },
+    { id: 'empresa', type: 'input',
+      title: 'Qual é o nome da sua empresa ou o @ do Instagram dela?',
+      input: { type: 'text', ac: 'organization', ph: 'Ex.: Loja Bella ou @lojabella' },
+      err: 'Informe o nome da empresa ou o @ do Instagram.',
+      ok: function (v) { return empresaOk(v); } },
+    { id: 'segmento', type: 'single',
+      title: 'Qual é o segmento da sua empresa?',
+      options: [['advocacia', 'Escritório de advocacia'], ['saude', 'Clínica / saúde'], ['varejo', 'Varejo / loja / mercado'],
+                ['servicos', 'Serviços'], ['industria', 'Indústria'], ['outro', 'Outro']] },
+    { id: 'principal_dor', type: 'single',
+      title: 'Hoje, o que mais pesa no atendimento da sua empresa?',
+      options: [['demora_resposta', 'Clientes esperando resposta'],
+                ['sem_acompanhamento', 'Não consigo acompanhar o que a equipe conversa'],
+                ['quero_automatizar', 'Quero automatizar parte do atendimento']] },
     { id: 'nome', type: 'input',
       title: 'Qual é o seu nome?',
       input: { type: 'text', ac: 'name', ph: 'Seu nome' },
       err: 'Informe o seu nome.',
       ok: function (v) { return v.length >= 2; } },
-    { id: 'cargo', type: 'single',
-      title: 'Qual é o seu cargo na empresa?',
-      options: [['dono_socio', 'Dono(a) ou sócio(a)'], ['gestor', 'Gerente ou coordenador(a)'],
-                ['atendente_vendedor', 'Atendente ou vendedor(a)'], ['autonomo', 'Autônomo(a), trabalho sozinho(a)'],
-                ['sem_empresa', 'Não tenho empresa']] },
-    { id: 'empresa', type: 'input',
-      title: 'Qual é o nome da sua empresa?',
-      input: { type: 'text', ac: 'organization', ph: 'Nome da empresa' },
-      err: 'Informe o nome da sua empresa.',
-      ok: function (v) { return v.length >= 2; } },
-    { id: 'segmento', type: 'single',
-      title: 'Qual é o segmento da sua empresa?',
-      options: [['advocacia', 'Escritório de advocacia'], ['industria', 'Indústria'], ['varejo', 'Varejo / loja'],
-                ['mercado', 'Mercado / supermercado'], ['saude', 'Clínica / saúde'], ['servicos', 'Serviços'], ['outro', 'Outro']] },
-    { id: 'atendentes', type: 'single',
-      title: 'Quantos vendedores / atendentes sua empresa tem hoje?',
-      options: [['2-5', '2 a 5'], ['6-10', '6 a 10'], ['11-20', '11 a 20'], ['21+', 'Mais de 20'], ['1', 'Só eu']] },
-    { id: 'volume_atendimentos', type: 'single',
-      title: 'Em média, quantos atendimentos sua empresa recebe por dia?',
-      options: [['ate_50', 'Até 50'], ['50_100', 'De 50 a 100'], ['mais_100', 'Mais de 100'], ['nao_sei', 'Não consigo contar']] },
-    { id: 'principal_dor', type: 'single',
-      title: 'Hoje, qual é a sua principal dor no atendimento?',
-      options: [['nao_sei_conversao', 'Não sei quantos leads viram vendas'],
-                ['demora_resposta', 'Minha equipe demora para responder'],
-                ['sem_acompanhamento', 'Não consigo acompanhar todos os atendimentos'],
-                ['falta_organizacao', 'Perco clientes por falta de organização'],
-                ['quero_automatizar', 'Quero automatizar parte do atendimento']] },
-    { id: 'email', type: 'input',
+    { id: 'email', type: 'input', optional: true,
       title: 'Qual é o seu melhor e-mail?',
+      hint: 'Opcional. Se preferir, pule esta etapa.',
       input: { type: 'email', ac: 'email', mode: 'email', ph: 'voce@empresa.com.br' },
-      err: 'Informe um e-mail válido.',
-      ok: function (v) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v); } }
+      err: 'Informe um e-mail válido ou pule esta etapa.',
+      ok: function (v) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v); } },
+    { id: 'whatsapp', type: 'input',
+      title: 'Para onde enviamos o seu diagnóstico?',
+      hint: 'Digite o <b>DDD + WhatsApp</b>. O <b>+55</b> do Brasil já está incluído, não precisa digitar.',
+      input: { type: 'tel', ac: 'tel-national', mode: 'numeric', ph: 'DDD + número do WhatsApp', ddi: true },
+      err: 'Informe DDD + celular com 9 dígitos. Ex.: (11) 91234-5678', consent: true, cta: 'Receber meu diagnóstico',
+      ok: function (v) { return phoneOk(v); } }
   ];
+
+  // Nome da empresa: barra respostas que não são empresa ("não", "eu", "sei lá", número, e-mail...)
+  var EMPRESA_RUIM = ['nao', 'nenhuma', 'nenhum', 'nao tenho', 'nao tem', 'eu', 'sei la', 'autonomo', 'autonoma',
+                      'teste', 'empresa', 'nada', 'familia', 'particular', 'pessoal', 'ok'];
+  function empresaOk(v) {
+    var t = String(v || '').trim();
+    if (/\S+@\S+\.\S+/.test(t)) return false;           // e-mail
+    if (/^[\d\s().+\-\/]+$/.test(t)) return false;       // só números (telefone, CPF)
+    var n = t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9@ ]/g, '').replace(/\s+/g, ' ').trim();
+    if (n.replace(/[@ ]/g, '').length < 3) return false;
+    return EMPRESA_RUIM.indexOf(n.replace(/^@/, '')) < 0 && /[a-z]/.test(n);
+  }
 
   var state = { i: -1, resume: 0, started: false, submitted: false, partialSent: false, leadEventId: '',
                 answers: {}, stepStart: 0, formStart: 0, origin: '' };
@@ -230,20 +238,15 @@
     if (step.optional) p.step_skipped = !value;
     track('form_step_complete', p);
 
-    // Lead parcial: dispara uma única vez, no momento em que o WhatsApp é capturado
-    if (step.id === 'whatsapp' && !state.partialSent) {
-      state.partialSent = true;
-      var meta = CC.metaIds();
-      track('lead_partial', { form_id: FORM_ID, event_id: CC.uid('partial'), fbp: meta.fbp, fbc: meta.fbc, user_data: userData() });
-      try { window.cm && cm('identify', { phone: phoneE164() }, { consent: true }); } catch (e) {}
-    }
-    if (last) state.leadEventId = CC.uid('lead'); // mesmo ID no Pixel e na API de Conversões para deduplicar
-
-    // Desqualificação: quem não tem empresa encerra o formulário aqui (sem Lead para a Meta)
+    // Filtros: quem atende sozinho ou não tem empresa encerra aqui (sem lead e sem conversão)
+    if (step.id === 'atendentes' && value === '1') return disqualify(step, 'atendentes_1');
     if (step.id === 'cargo' && value === 'sem_empresa') return disqualify(step, value);
 
-    var lead = saveLead(last ? 'complete' : 'partial', step.id);
-    if (last) finish(lead); else go(state.i + 1);
+    // O lead só nasce na última etapa (WhatsApp): antes disso nada é salvo nem enviado
+    if (!last) return go(state.i + 1);
+    state.leadEventId = CC.uid('lead');
+    try { window.cm && cm('identify', { phone: phoneE164() }, { consent: true }); } catch (e) {}
+    finish(saveLead('complete', step.id));
   }
 
   /* ---------------- Lead: persistência e webhook ----------------
@@ -280,12 +283,14 @@
     return lead;
   }
 
-  /* ---------------- Lead desqualificado ----------------
-     Fica salvo com stage = 'disqualified' (a automação de retomada não deve chamar esse lead),
-     não dispara generate_lead nem cria lead no ClickMetrics, e vê uma tela de encerramento sem o botão do comercial. */
+  /* ---------------- Desqualificado ----------------
+     Acontece antes do WhatsApp, então não existe lead: nada vai para o Supabase, o CRM ou a Meta.
+     Só o evento lead_desqualificado (GA4) conta quantos saíram e por quê. A resposta fica na sessão:
+     se a pessoa recarregar a página, volta para a mesma tela em vez de tentar outra resposta. */
   function disqualify(step, reason) {
     state.submitted = true;
-    var lead = saveLead('disqualified', step.id);
+    var lead = { stage: 'disqualified', last_step: step.id, reason: reason, nome: '' };
+    CC.sset('sessionStorage', 'cc_lead', JSON.stringify(lead));
     track('lead_desqualificado', { form_id: FORM_ID, disqualify_reason: reason, step_number: state.i + 1, step_name: step.id,
       form_time_seconds: Math.round((Date.now() - state.formStart) / 1000), cta_location: state.origin });
     try { window.cm && cm('track', 'lead_desqualificado', { motivo: reason }); } catch (e) {}
@@ -300,15 +305,18 @@
     first = first.charAt(0).toUpperCase() + first.slice(1);
     body.innerHTML = '<div class="step done">' +
       '<h2>Obrigado' + (first ? ', ' + escapeHtml(first) : '') + '!</h2>' +
-      '<p>A ChatClean foi feita para empresas que atendem clientes pelo WhatsApp.</p>' +
-      '<p>Quando você abrir a sua empresa, vamos adorar ajudar no seu atendimento.</p></div>';
+      (lead.reason === 'sem_empresa'
+        ? '<p>A ChatClean foi feita para empresas que atendem clientes pelo WhatsApp.</p>' +
+          '<p>Quando você abrir a sua empresa, vamos adorar ajudar no seu atendimento.</p>'
+        : '<p>A ChatClean foi feita para empresas com uma equipe atendendo clientes no WhatsApp.</p>' +
+          '<p>Quando a sua equipe crescer, vamos adorar ajudar no seu atendimento.</p>') + '</div>';
     quiz.scrollTop = 0;
   }
 
   // A = dono/sócio ou gestor com 2 ou mais atendentes. B = qualquer outro lead que chegou ao fim.
   function leadTier(lead) {
     var decide = lead.cargo === 'dono_socio' || lead.cargo === 'gestor';
-    var equipe = ['2-5', '6-10', '11-20', '21+'].indexOf(lead.atendentes) > -1;
+    var equipe = ['2-5', '6-10', '11+', '11-20', '21+'].indexOf(lead.atendentes) > -1;
     return decide && equipe ? 'A' : 'B';
   }
 
@@ -361,7 +369,7 @@
     $('#barFill').style.width = '100%';
     body.innerHTML = '<div class="step analyzing"><div class="spinner" aria-hidden="true"></div>' +
       '<h2>Montando o seu diagnóstico</h2><ul>' +
-      ['Tamanho da equipe e volume de atendimento', 'Perfil do seu segmento', 'Principal dor da operação']
+      ['Tamanho da sua equipe', 'Perfil do seu segmento', 'Principal dor do atendimento']
         .map(function (t) { return '<li>' + CHECK + '<span>' + t + '</span></li>'; }).join('') + '</ul></div>';
     quiz.scrollTop = 0;
     setTimeout(function () { showDone(lead, false); }, 2000);
@@ -478,7 +486,7 @@
 
   /* ---------------- Retomada na mesma sessão ----------------
      Completo: volta para a tela final sem disparar generate_lead de novo.
-     Parcial: reabre o formulário na primeira etapa ainda sem resposta, sem repetir lead_partial. */
+     Desqualificado: volta para a tela de encerramento. Parcial só existe em sessões da versão antiga. */
   var savedLead = JSON.parse(CC.sget('sessionStorage', 'cc_lead') || 'null');
   if (savedLead && savedLead.stage === 'complete') {
     state.submitted = true; state.started = true; showDone(savedLead, true);
