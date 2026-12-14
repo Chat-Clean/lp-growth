@@ -7,11 +7,15 @@
 //   MODO_TESTE          "false" liga o envio de template. Qualquer outro valor (ou ausente) = só nota interna.
 //   TEMPLATE_PARCIAL    hsmId do template para quem parou no meio (hoje: comercialretomada3, 2090372418499426)
 //   TEMPLATE_COMPLETO   hsmId do template para quem preencheu tudo (vazio = comercialretomada2, 1720828559338994)
+//   TEMPLATE_NO_EXPEDIENTE "true" volta a mandar o template também dentro do expediente (padrão: só fora dele).
 //   ETIQUETA_LP         nome da etiqueta aplicada ao contato no CRM (padrão: "Lead LP Forms"). Precisa existir na plataforma.
 //   ETIQUETA_LP_ID      id dessa etiqueta na plataforma (padrão: 1062). Usado só para conferir se ela ficou no contato.
 //   TEMPLATE_IG         hsmId do template para os leads do formulário da Meta (vazio = só nota interna)
 //   ETIQUETA_IG         nome da etiqueta dos leads do formulário da Meta (vazio = a fila de etiqueta deles espera)
 //   ETIQUETA_IG_ID      id dessa etiqueta na plataforma (opcional, só para conferência)
+//   NYXELFY_WEBHOOK_URL webhook que recebe o body de cada lead (LP e Meta). Sem ele o envio falha e tenta de novo depois.
+//   PLANILHA_WEBHOOK_URL webhook do n8n que grava cada lead na planilha do Google (Leads dos Formulários). Idem.
+//   (As duas URLs ficam só nos segredos: este repositório é público e o endereço delas funciona como senha.)
 // SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY já existem em toda Edge Function.
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -26,6 +30,9 @@ const ETIQUETA_LP_ID = (Deno.env.get("ETIQUETA_LP_ID") ?? "").trim() || "1062";
 const TEMPLATE_IG = (Deno.env.get("TEMPLATE_IG") ?? "").trim();
 const ETIQUETA_IG = (Deno.env.get("ETIQUETA_IG") ?? "").trim();
 const ETIQUETA_IG_ID = (Deno.env.get("ETIQUETA_IG_ID") ?? "").trim();
+const NYXELFY_URL = (Deno.env.get("NYXELFY_WEBHOOK_URL") ?? "").trim();
+const PLANILHA_URL = (Deno.env.get("PLANILHA_WEBHOOK_URL") ?? "").trim();
+const TEMPLATE_NO_EXPEDIENTE = (Deno.env.get("TEMPLATE_NO_EXPEDIENTE") ?? "").toLowerCase() === "true";
 
 type Etiqueta = { nome: string; id: string };
 const ETQ_LP: Etiqueta = { nome: ETIQUETA_LP, id: ETIQUETA_LP_ID };
@@ -42,6 +49,21 @@ const CONTEXTO_COMPLETO = "a ChatClean pelo formulário do site";
 function dataDoFormulario(d: Lead): string {
   const quando = new Date(d.completed_at ?? d.created_at ?? Date.now());
   return quando.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Fortaleza" });
+}
+
+// Expediente do Comercial: seg a sex, 8h46 às 18h00, horário de Fortaleza (mesma janela do plantão da IA, spec 0008).
+// Dentro dele o comercial abre a conversa com o template dele, então aqui vai só a nota interna.
+// Fora dele o template segue: a resposta do lead abre a janela de 24h e a IA atende.
+// Feriado ainda conta como expediente (o plantão da IA também não trata feriado nesta etapa).
+function dentroDoExpediente(agora = new Date()): boolean {
+  if (TEMPLATE_NO_EXPEDIENTE) return false;
+  const p = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Fortaleza", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false,
+  }).formatToParts(agora);
+  const get = (t: string) => p.find((x) => x.type === t)?.value ?? "";
+  if (["Sat", "Sun"].includes(get("weekday"))) return false;
+  const minutos = (Number(get("hour")) % 24) * 60 + Number(get("minute"));
+  return minutos >= 8 * 60 + 46 && minutos < 18 * 60;
 }
 
 // Cargo (LP principal desde 02/12). "Não tenho empresa" vira stage disqualified e não chega aqui.
@@ -115,8 +137,9 @@ function montarEnvio(d: Lead) {
   ].join("\n");
 
   const templateId = completo ? TEMPLATE_COMPLETO : TEMPLATE_PARCIAL;
-  // Só nota interna: em teste, sem template configurado, ou quando o lead já recebeu o aviso de parcial e depois concluiu.
-  const somenteNota = MODO_TESTE || !templateId || jaAvisadoParcial;
+  // Só nota interna: em teste, sem template configurado, quando o lead já recebeu o aviso de parcial e depois concluiu,
+  // ou dentro do expediente (o comercial abre a conversa com o template dele; este seria o terceiro).
+  const somenteNota = MODO_TESTE || !templateId || jaAvisadoParcial || dentroDoExpediente();
   const primeiroNome = (d.nome ?? "").toString().trim().split(/\s+/)[0] || "tudo bem";
 
   // deno-lint-ignore no-explicit-any
@@ -343,6 +366,111 @@ async function lerFila(view: string): Promise<Lead[]> {
   return await r.json();
 }
 
+/* ---------------- Webhook da Nyxelfy e planilha do Google (todo lead de formulário, LP e Meta) ----------------
+   Independe do CRM: roda mesmo sem CHATCLEAN_PUSH_URL. A LP reenvia quando o estágio ou a etapa muda
+   (nyxelfy_estado difere de "stage|etapa"); a Meta envia uma vez (nyxelfy_enviado_em nulo).
+   Controle nas views lp_forms_leads_nyxelfy_pendentes e ig_forms_leads_nyxelfy_pendentes (até 5 tentativas).
+   Cada lead vai primeiro à planilha (n8n, que grava por upsert: repetir não duplica linha) e depois à Nyxelfy. */
+
+const STATUS_LP: Record<string, string> = {
+  partial: "parou no meio do formulário", complete: "preencheu o formulário completo", disqualified: "desqualificado",
+};
+const semNulos = (o: Lead): Lead => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
+
+function estadoNyx(d: Lead): string {
+  return `${d.stage}|${(d.last_step ?? "").toString().replace(/_digitando$/, "")}`;
+}
+
+function corpoNyxLp(d: Lead) {
+  const A = d.attribution ?? {};
+  const F = d.first_touch ?? {};
+  // deno-lint-ignore no-unused-vars
+  const { attribution, first_touch, nyxelfy_estado, nyxelfy_enviado_em, nyxelfy_tentativas, nyxelfy_erro, ...resto } = d;
+  const lead = {
+    ...resto,
+    utm_source: A.utm_source ?? null, utm_medium: A.utm_medium ?? null, utm_campaign: A.utm_campaign ?? null,
+    utm_content: A.utm_content ?? null, utm_term: A.utm_term ?? null, utm_id: A.utm_id ?? null, fbclid: A.fbclid ?? null,
+    landing_page: A.landing_page ?? null, referrer: A.referrer ?? null, attr_lp: A.lp ?? null, attr_empresa: A.empresa ?? null,
+    ft_ts: F.ts ?? null, ft_utm_source: F.utm_source ?? null, ft_utm_medium: F.utm_medium ?? null, ft_utm_campaign: F.utm_campaign ?? null,
+    ft_utm_content: F.utm_content ?? null, ft_utm_term: F.utm_term ?? null, ft_utm_id: F.utm_id ?? null,
+    ft_landing_page: F.landing_page ?? null, ft_referrer: F.referrer ?? null,
+  };
+  const etapa = (d.last_step ?? "").toString().replace(/_digitando$/, "");
+  return {
+    origem: "lp_forms", tabela: "lp_forms_leads", historico: false,
+    evento: d.stage, status: STATUS_LP[d.stage] ?? d.stage,
+    ultima_etapa_legivel: ETAPAS[etapa] ?? (etapa || null),
+    lead,
+    attribution: semNulos({
+      utm_source: A.utm_source, utm_medium: A.utm_medium, utm_campaign: A.utm_campaign, utm_content: A.utm_content,
+      utm_term: A.utm_term, utm_id: A.utm_id, fbclid: A.fbclid, landing_page: A.landing_page, referrer: A.referrer,
+    }),
+    first_touch: semNulos(F),
+  };
+}
+
+function corpoNyxIg(d: Lead) {
+  // deno-lint-ignore no-unused-vars
+  const { nyxelfy_enviado_em, nyxelfy_tentativas, nyxelfy_erro, ...lead } = d;
+  return {
+    origem: "meta_forms", tabela: "ig_forms_leads", historico: false,
+    evento: "complete", status: "formulário da Meta (sempre completo)", lead,
+  };
+}
+
+async function postarJson(url: string, nome: string, corpo: unknown) {
+  if (!url) throw new Error(`${nome}: segredo da URL não configurado`);
+  const r = await fetch(url, {
+    method: "POST", headers: { "Content-Type": "application/json; charset=utf-8" },
+    body: JSON.stringify(corpo), signal: AbortSignal.timeout(20000),
+  });
+  if (!r.ok) throw new Error(`${nome} respondeu ${r.status}: ${(await r.text()).slice(0, 200)}`);
+}
+const postarNyx = (corpo: unknown) => postarJson(NYXELFY_URL, "webhook", corpo);
+const postarPlanilha = (corpo: unknown) => postarJson(PLANILHA_URL, "planilha", corpo);
+
+async function processarNyxLp(d: Lead) {
+  const estado = estadoNyx(d);
+  try {
+    const corpo = corpoNyxLp(d);
+    await postarPlanilha(corpo);
+    await postarNyx(corpo);
+    await atualizarLead(d.lead_id, { nyxelfy_estado: estado, nyxelfy_enviado_em: new Date().toISOString(), nyxelfy_tentativas: 0, nyxelfy_erro: null });
+    return { lead_id: d.lead_id, estado, ok: true };
+  } catch (e) {
+    const erro = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+    await atualizarLead(d.lead_id, { nyxelfy_tentativas: (d.nyxelfy_tentativas ?? 0) + 1, nyxelfy_erro: erro });
+    return { lead_id: d.lead_id, estado, ok: false, erro };
+  }
+}
+
+async function processarNyxIg(d: Lead) {
+  try {
+    const corpo = corpoNyxIg(d);
+    await postarPlanilha(corpo);
+    await postarNyx(corpo);
+    await atualizarIg(d.leadgen_id, { nyxelfy_enviado_em: new Date().toISOString(), nyxelfy_tentativas: 0, nyxelfy_erro: null });
+    return { leadgen_id: d.leadgen_id, ok: true };
+  } catch (e) {
+    const erro = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+    await atualizarIg(d.leadgen_id, { nyxelfy_tentativas: (d.nyxelfy_tentativas ?? 0) + 1, nyxelfy_erro: erro });
+    return { leadgen_id: d.leadgen_id, ok: false, erro };
+  }
+}
+
+// Cada lead sai um de cada vez, na ordem de chegada: o webhook recebe os eventos do mesmo lead na sequência certa.
+async function enviarNyxelfy() {
+  const lp: unknown[] = [];
+  const ig: unknown[] = [];
+  try {
+    for (const d of await lerFila("lp_forms_leads_nyxelfy_pendentes")) lp.push(await processarNyxLp(d));
+    for (const d of await lerFila("ig_forms_leads_nyxelfy_pendentes")) ig.push(await processarNyxIg(d));
+  } catch (e) {
+    console.error("nyxelfy", e instanceof Error ? e.message : String(e));
+  }
+  return { lp, ig };
+}
+
 // O segredo do agendamento é gerado e guardado no Vault do banco; a conferência é feita lá (lp_forms_cron_autorizado).
 async function autorizado(req: Request): Promise<boolean> {
   const segredo = req.headers.get("x-cron-secret") ?? "";
@@ -355,8 +483,10 @@ async function autorizado(req: Request): Promise<boolean> {
 
 Deno.serve(async (req) => {
   if (!(await autorizado(req))) return new Response("nao autorizado", { status: 401 });
+  // Planilha e webhook da Nyxelfy primeiro: não dependem do CRM, e uma falha deles não trava os envios abaixo.
+  const nyxelfy = await enviarNyxelfy();
   // Sem a URL do Push nada é enviado e os leads continuam na fila, esperando a configuração.
-  if (!PUSH_URL) return Response.json({ aguardando: "segredo CHATCLEAN_PUSH_URL ainda nao configurado", processados: 0 });
+  if (!PUSH_URL) return Response.json({ aguardando: "segredo CHATCLEAN_PUSH_URL ainda nao configurado", processados: 0, nyxelfy });
 
   // Primeiro a fila de etiqueta, depois os envios: assim um lead enviado agora não é etiquetado duas vezes na mesma execução.
   const re = await fetch(`${SUPABASE_URL}/rest/v1/lp_forms_leads_etiquetar?select=*&limit=20`, { headers: dbHeaders });
@@ -373,5 +503,5 @@ Deno.serve(async (req) => {
   const etiquetasIg = ETIQUETA_IG ? await Promise.all((await lerFila("ig_forms_leads_etiquetar")).map(processarEtiquetaIg)) : [];
   const resultadosIg = await Promise.all((await lerFila("ig_forms_leads_pendentes")).map(processarIg));
 
-  return Response.json({ modo_teste: MODO_TESTE, processados: resultados.length, resultados, etiquetas, meta: { resultados: resultadosIg, etiquetas: etiquetasIg } });
+  return Response.json({ modo_teste: MODO_TESTE, processados: resultados.length, resultados, etiquetas, meta: { resultados: resultadosIg, etiquetas: etiquetasIg }, nyxelfy });
 });
