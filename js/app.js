@@ -24,8 +24,10 @@
   }
 
   /* ---------------- Etapas ----------------
-     Ordem: equipe → cargo (os dois filtros) → empresa → segmento → dor → nome → e-mail (opcional) → WhatsApp.
-     O WhatsApp é a última pergunta: só vira lead (Supabase, CRM e conversão) quem termina o formulário.
+     Ordem: equipe → cargo (os dois filtros) → empresa → dor → contato (nome + WhatsApp + e-mail) → segmento.
+     O lead nasce na etapa de contato: a partir dela é salvo como 'partial' (Supabase) a cada resposta,
+     e vira 'complete' na última etapa. A conversão (generate_lead / Lead na Meta) dispara uma vez só,
+     na etapa de contato; o complete reaproveita o mesmo event_id e não dispara de novo.
      Quem marca "Só eu" ou "Não tenho empresa" encerra ali, sem lead e sem conversão.
      O id de cada etapa é também o nome do campo no lead enviado ao Supabase. */
   var STEPS = [
@@ -40,34 +42,25 @@
       title: 'Qual é o nome da sua empresa ou o @ do Instagram dela?',
       input: { type: 'text', ac: 'organization', ph: 'Ex.: Loja Bella ou @lojabella' },
       err: 'Informe o nome da empresa ou o @ do Instagram.',
-      ok: function (v) { return empresaOk(v); } },
-    { id: 'segmento', type: 'single',
-      title: 'Qual é o segmento da sua empresa?',
-      options: [['advocacia', 'Escritório de advocacia'], ['saude', 'Clínica / saúde'], ['varejo', 'Varejo / loja / mercado'],
-                ['servicos', 'Serviços'], ['industria', 'Indústria'], ['outro', 'Outro']] },
+      ok: function (v) { return v.length >= 1; } },
     { id: 'principal_dor', type: 'single',
-      title: 'Hoje, o que mais pesa no atendimento da sua empresa?',
-      options: [['demora_resposta', 'Clientes esperando resposta'],
-                ['sem_acompanhamento', 'Não consigo acompanhar o que a equipe conversa'],
-                ['quero_automatizar', 'Quero automatizar parte do atendimento']] },
-    { id: 'nome', type: 'input',
-      title: 'Qual é o seu nome?',
-      input: { type: 'text', ac: 'name', ph: 'Seu nome' },
-      err: 'Informe o seu nome.',
-      ok: function (v) { return v.length >= 2; } },
-    { id: 'email', type: 'input', optional: true,
-      title: 'Qual é o seu melhor e-mail?',
-      hint: 'Opcional. Se preferir, pule esta etapa.',
-      input: { type: 'email', ac: 'email', mode: 'email', ph: 'voce@empresa.com.br' },
-      err: 'Informe um e-mail válido ou pule esta etapa.',
-      ok: function (v) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v); } },
-    { id: 'whatsapp', type: 'input',
+      title: 'O que você quer resolver com mais urgência?',
+      options: [['ver_atendimento', 'Saber o que acontece no meu atendimento'],
+                ['demora_whatsapp', 'Parar de perder cliente por demora no WhatsApp'],
+                ['ia_atendimento', 'Colocar IA para atender meus clientes'],
+                ['disparo_base', 'Fazer disparos em massa para a minha base de clientes'],
+                ['api_oficial', 'Ter o WhatsApp oficial da empresa, sem risco de bloqueio']] },
+    { id: 'contato', type: 'contact',
       title: 'Para onde enviamos o seu diagnóstico?',
-      hint: 'Digite o <b>DDD + WhatsApp</b>. O <b>+55</b> do Brasil já está incluído, não precisa digitar.',
-      input: { type: 'tel', ac: 'tel-national', mode: 'numeric', ph: 'DDD + número do WhatsApp', ddi: true },
-      err: 'Informe DDD + celular com 9 dígitos. Ex.: (11) 91234-5678', consent: true, cta: 'Receber meu diagnóstico',
-      ok: function (v) { return phoneOk(v); } }
+      hint: 'Digite o <b>DDD + WhatsApp</b>. O <b>+55</b> do Brasil já está incluído.',
+      cta: 'Continuar' },
+    { id: 'segmento', type: 'single',
+      title: 'Para finalizar, qual é o segmento da sua empresa?',
+      options: [['advocacia', 'Escritório de advocacia'], ['saude', 'Clínica / saúde'], ['varejo', 'Varejo / loja / mercado'],
+                ['servicos', 'Serviços'], ['industria', 'Indústria'], ['outro', 'Outro']] }
   ];
+  var PHONE_STEP = { id: 'whatsapp', input: { type: 'tel', ac: 'tel-national', mode: 'numeric', ph: 'DDD + celular', ddi: true } };
+  function emailOk(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v); }
 
   // Nome da empresa: barra respostas que não são empresa ("não", "eu", "sei lá", número, e-mail...)
   var EMPRESA_RUIM = ['nao', 'nenhuma', 'nenhum', 'nao tenho', 'nao tem', 'eu', 'sei la', 'autonomo', 'autonoma',
@@ -202,7 +195,7 @@
     $('#barFill').style.width = ((i + .5) / STEPS.length * 100) + '%';
     $('#backLabel').textContent = i === 0 ? 'Fechar' : 'Voltar';
     body.innerHTML = '';
-    body.appendChild(step.type === 'input' ? renderInput(step) : renderQuestion(step));
+    body.appendChild(step.type === 'input' ? renderInput(step) : step.type === 'contact' ? renderContact(step) : renderQuestion(step));
     quiz.scrollTop = 0;
     track('form_step_view', { form_id: FORM_ID, step_number: i + 1, step_name: step.id, step_direction: dir || 'forward' });
   }
@@ -242,11 +235,22 @@
     if (step.id === 'atendentes' && value === '1') return disqualify(step, 'atendentes_1');
     if (step.id === 'cargo' && value === 'sem_empresa') return disqualify(step, value);
 
-    // O lead só nasce na última etapa (WhatsApp): antes disso nada é salvo nem enviado
-    if (!last) return go(state.i + 1);
-    state.leadEventId = CC.uid('lead');
-    try { window.cm && cm('identify', { phone: phoneE164() }, { consent: true }); } catch (e) {}
-    finish(saveLead('complete', step.id));
+    // O lead nasce na etapa de contato: dali em diante é salvo como parcial a cada resposta
+    // A conversão dispara uma vez, quando o contato é enviado (event_id fica guardado no lead)
+    if (!last) {
+      if (state.answers.whatsapp) {
+        var firstTime = !state.leadEventId;
+        if (firstTime) state.leadEventId = CC.uid('lead');
+        var lp = saveLead('partial', step.id); state.partialSent = true;
+        if (firstTime) convert(lp);
+      }
+      return go(state.i + 1);
+    }
+    var firstC = !state.leadEventId;
+    if (firstC) state.leadEventId = CC.uid('lead');
+    var lc = saveLead('complete', step.id);
+    if (firstC) convert(lc);
+    finish(lc);
   }
 
   /* ---------------- Lead: persistência e webhook ----------------
@@ -320,20 +324,12 @@
     return decide && equipe ? 'A' : 'B';
   }
 
-  function finish(lead) {
-    state.submitted = true;
-    // ClickMetrics: cria o lead de origem site com os dados completos
-    try {
-      if (window.cm) {
-        cm('identify', { email: lead.email, phone: lead.whatsapp, name: lead.nome }, { consent: true, form: true });
-        cm('track', 'lead_completo', { cargo: lead.cargo, segmento: lead.segmento, atendentes: lead.atendentes, volume: lead.volume_atendimentos, dor: lead.principal_dor });
-      }
-    } catch (e) {}
-    // Conversão principal: lead completo
+  // Conversão (generate_lead + lead_qualificado): roda uma vez, quando o contato é enviado
+  function convert(lead) {
     track('generate_lead', {
       form_id: FORM_ID,
       event_id: lead.event_id,
-      lead_stage: 'complete',
+      lead_stage: lead.stage,
       lead_has_email: !!lead.email,
       lead_atendentes: lead.atendentes,
       lead_volume_atendimentos: lead.volume_atendimentos,
@@ -362,9 +358,12 @@
         fbp: lead.fbp, fbc: lead.fbc,
         user_data: userData()
       });
-      try { if (window.cm) cm('track', 'lead_qualificado', { cargo: lead.cargo, atendentes: lead.atendentes }); } catch (e) {}
     }
-    // Transição curta antes da tela final (a conversão já foi registrada acima)
+  }
+
+  function finish(lead) {
+    state.submitted = true;
+    // Transição curta antes da tela final (a conversão já foi registrada no envio do contato)
     quiz.classList.add('is-done');
     $('#barFill').style.width = '100%';
     body.innerHTML = '<div class="step analyzing"><div class="spinner" aria-hidden="true"></div>' +
@@ -413,6 +412,43 @@
       complete(step, phone ? maskPhone(v) : v);
     });
     setTimeout(function () { (phone ? phone.first() : input).focus(); }, 80);
+    return el;
+  }
+
+  /* ---------------- Render: etapa de contato (nome + WhatsApp + e-mail opcional) ---------------- */
+  function renderContact(step) {
+    var el = document.createElement('form');
+    el.className = 'step step-input step-contact'; el.noValidate = true;
+    el.innerHTML = '<h2>' + step.title + '</h2><p class="hint">' + (step.hint || '') + '</p>' +
+      '<div class="field f-nome"><label for="f_nome">Seu nome</label><input id="f_nome" name="nome" type="text" autocomplete="name" placeholder="Seu nome"><div class="err">Informe o seu nome.</div></div>' +
+      '<label for="f_whatsapp" style="display:block;font-size:13.5px;font-weight:600;margin-bottom:6px">WhatsApp</label>' + phoneField(PHONE_STEP) +
+      '<div class="field f-email"><label for="f_email">E-mail <span style="font-weight:400;color:var(--muted)">(opcional)</span></label><input id="f_email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="voce@empresa.com.br"><div class="err">E-mail inválido. Corrija ou deixe em branco.</div></div>' +
+      '<button class="btn btn-block" type="submit">' + (step.cta || 'Continuar') + ' ' + ARROW + '</button>' +
+      '<p class="privacy">Ao continuar, você concorda em receber o contato da ChatClean pelo WhatsApp. <a href="' + C.privacyUrl + '" target="_blank" rel="noopener">Política de Privacidade</a>.</p>';
+    var nome = el.elements.nome, email = el.elements.email;
+    var fNome = $('.f-nome', el), fEmail = $('.f-email', el), fPhone = $('.field-phone', el);
+    var phone = setupPhone(el, PHONE_STEP, el.elements.whatsapp, fPhone);
+    if (state.answers.nome) { nome.value = state.answers.nome; fNome.classList.add('valid'); }
+    if (state.answers.email) { email.value = state.answers.email; fEmail.classList.add('valid'); }
+    var typed = false;
+    nome.addEventListener('input', function () {
+      fNome.classList.remove('invalid'); fNome.classList.toggle('valid', nome.value.trim().length >= 2);
+      if (!typed) { typed = true; track('form_field_start', { form_id: FORM_ID, field_name: 'nome' }); }
+    });
+    email.addEventListener('input', function () {
+      fEmail.classList.remove('invalid'); fEmail.classList.toggle('valid', emailOk(email.value.trim()));
+    });
+    el.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var n = nome.value.trim(), w = phone.value(), m = email.value.trim(), bad = null;
+      if (n.length < 2) { fNome.classList.add('invalid'); bad = bad || nome; }
+      if (!phoneOk(w)) { $('.err', fPhone).textContent = phone.error(); fPhone.classList.add('invalid'); bad = bad || phone.first(); }
+      if (m && !emailOk(m)) { fEmail.classList.add('invalid'); bad = bad || email; }
+      if (bad) { track('form_field_error', { form_id: FORM_ID, field_name: bad.name, step_number: state.i + 1 }); bad.focus(); return; }
+      state.answers.nome = n; state.answers.whatsapp = maskPhone(w); state.answers.email = m.toLowerCase();
+      complete(step, 'ok');
+    });
+    setTimeout(function () { nome.focus(); }, 80);
     return el;
   }
 
@@ -486,7 +522,7 @@
 
   /* ---------------- Retomada na mesma sessão ----------------
      Completo: volta para a tela final sem disparar generate_lead de novo.
-     Desqualificado: volta para a tela de encerramento. Parcial só existe em sessões da versão antiga. */
+     Desqualificado: volta para a tela de encerramento. Parcial: retoma na primeira etapa ainda sem resposta. */
   var savedLead = JSON.parse(CC.sget('sessionStorage', 'cc_lead') || 'null');
   if (savedLead && savedLead.stage === 'complete') {
     state.submitted = true; state.started = true; showDone(savedLead, true);
@@ -494,9 +530,13 @@
     state.submitted = true; state.started = true; showDisqualified(savedLead);
   } else if (savedLead) {
     state.partialSent = true;
-    STEPS.forEach(function (s) {
-      if (savedLead[s.id]) state.answers[s.id] = s.id === 'whatsapp' ? maskPhone(savedLead.whatsapp.replace(/^\+55/, '')) : savedLead[s.id];
-    });
+    state.leadEventId = savedLead.event_id || '';
+    STEPS.forEach(function (s) { if (savedLead[s.id]) state.answers[s.id] = savedLead[s.id]; });
+    if (savedLead.whatsapp) {
+      state.answers.whatsapp = maskPhone(savedLead.whatsapp.replace(/^\+55/, ''));
+      state.answers.nome = savedLead.nome || ''; state.answers.email = savedLead.email || '';
+      state.answers.contato = 'ok';
+    }
     while (state.resume < STEPS.length - 1 && state.answers[STEPS[state.resume].id]) state.resume++;
   }
 
@@ -506,7 +546,7 @@
   function flushTyping() {
     if (!quiz.classList.contains('open') || state.submitted || !state.answers.whatsapp) return;
     var step = STEPS[state.i], input = $('.step-input input', body);
-    if (!step || step.type !== 'input' || step.id === 'whatsapp' || !input) return;
+    if (!step || step.type !== 'input' || !input) return;
     var v = input.value.trim();
     if (!v || v === state.answers[step.id] || !step.ok(v)) return;
     state.answers[step.id] = v;
