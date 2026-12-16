@@ -442,7 +442,10 @@ function corpoNyxLp(d: Lead) {
     origem: "lp_forms", tag, tabela: "lp_forms_leads", historico: false,
     evento: d.stage, status: statusDo(d),
     ultima_etapa_legivel: ETAPAS[etapa] ?? (etapa || null),
-    lead: { tag, status: statusDo(d), ultima_etapa_legivel: ETAPAS[etapa] ?? (etapa || null), ...lead },
+    lead: {
+      tag, status: statusDo(d), ultima_etapa_legivel: ETAPAS[etapa] ?? (etapa || null), ...lead,
+      motivo_desqualificacao: d.motivo_desqualificacao ? (MOTIVOS[d.motivo_desqualificacao] ?? d.motivo_desqualificacao) : null,
+    },
     attribution: semNulos({
       utm_source: A.utm_source, utm_medium: A.utm_medium, utm_campaign: A.utm_campaign, utm_content: A.utm_content,
       utm_term: A.utm_term, utm_id: A.utm_id, fbclid: A.fbclid, landing_page: A.landing_page, referrer: A.referrer,
