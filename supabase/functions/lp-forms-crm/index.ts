@@ -126,6 +126,7 @@ const ETAPAS: Record<string, string> = {
 };
 const MOTIVOS: Record<string, string> = {
   atendentes_1: "Atende sozinho (só eu)", sem_empresa: "Não tem empresa",
+  triagem_incompleta: "Não respondeu a triagem toda",
 };
 
 // deno-lint-ignore no-explicit-any
