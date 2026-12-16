@@ -52,7 +52,6 @@
                 ['api_oficial', 'Ter o WhatsApp oficial da empresa, sem risco de bloqueio']] },
     { id: 'contato', type: 'contact',
       title: 'Para onde enviamos o seu diagnóstico?',
-      hint: 'Digite o <b>DDD + WhatsApp</b>. O <b>+55</b> do Brasil já está incluído.',
       cta: 'Continuar' },
     { id: 'segmento', type: 'single',
       title: 'Para finalizar, qual é o segmento da sua empresa?',
@@ -421,7 +420,7 @@
     el.className = 'step step-input step-contact'; el.noValidate = true;
     el.innerHTML = '<h2>' + step.title + '</h2><p class="hint">' + (step.hint || '') + '</p>' +
       '<div class="field f-nome"><label for="f_nome">Seu nome</label><input id="f_nome" name="nome" type="text" autocomplete="name" placeholder="Seu nome"><div class="err">Informe o seu nome.</div></div>' +
-      '<label for="f_whatsapp" style="display:block;font-size:13.5px;font-weight:600;margin-bottom:6px">WhatsApp</label>' + phoneField(PHONE_STEP) +
+      '<label for="f_whatsapp" style="display:block;font-size:13.5px;font-weight:600;margin-bottom:6px">WhatsApp <span style="font-weight:400;color:var(--muted)">(com DDD)</span></label>' + phoneField(PHONE_STEP) +
       '<div class="field f-email"><label for="f_email">E-mail <span style="font-weight:400;color:var(--muted)">(opcional)</span></label><input id="f_email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="voce@empresa.com.br"><div class="err">E-mail inválido. Corrija ou deixe em branco.</div></div>' +
       '<button class="btn btn-block" type="submit">' + (step.cta || 'Continuar') + ' ' + ARROW + '</button>' +
       '<p class="privacy">Ao continuar, você concorda em receber o contato da ChatClean pelo WhatsApp. <a href="' + C.privacyUrl + '" target="_blank" rel="noopener">Política de Privacidade</a>.</p>';
