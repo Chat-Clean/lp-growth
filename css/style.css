@@ -443,3 +443,28 @@ footer a { color: inherit; }
   .phone .ddi { padding: 0 10px; font-size: 16px; }
   .step-input .field .phone input, .phone .ghost { font-size: 17px; padding-left: 12px; }
 }
+
+/* Quiz no celular: mais compacto, para a pergunta, as opções e o botão caberem na tela */
+@media (hover: none) {
+  .opt:hover { border-color: var(--line); } /* no toque, o :hover "gruda" e parece opção marcada */
+}
+@media (max-width: 600px) {
+  .quiz-head-row { padding: 10px 16px 9px; }
+  .quiz-head .logo { width: 118px; }
+  .quiz-nav { padding: 8px 16px 0; }
+  .quiz-nav .link-btn { font-size: 14px; padding: 4px 4px 4px 0; }
+  .quiz-body { padding: 6px 16px 28px; }
+  .quiz-body h2 { font-size: clamp(22px, 6.2vw, 27px); line-height: 1.16; margin-bottom: 6px; }
+  .quiz-body .hint { font-size: 14px; margin-bottom: 14px; }
+  .opts { gap: 8px; margin-bottom: 12px; }
+  .opt { padding: 13px 14px; font-size: 15px; gap: 11px; line-height: 1.3; }
+  .opt .mark { width: 22px; height: 22px; }
+  .step-input .field { margin-bottom: 12px; }
+  .step-input .field input { font-size: 17px; padding: 14px 42px 14px 14px; border-radius: 12px; }
+  .phone .ddi { font-size: 17px; border-radius: 12px 0 0 12px; padding: 0 11px; }
+  .step-input .field .phone input { border-radius: 0 12px 12px 0; }
+  .phone .ghost { font-size: 17px; padding: 14px 42px 14px 14px; }
+  .step-contact .field label { font-size: 13px; margin-bottom: 5px; }
+  .step-input .btn { padding-top: 15px; padding-bottom: 15px; }
+  .privacy { margin-top: 10px; font-size: 11.5px; }
+}
