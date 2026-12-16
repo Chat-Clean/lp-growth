@@ -242,6 +242,8 @@
         if (firstTime) state.leadEventId = CC.uid('lead');
         var lp = saveLead('partial', step.id); state.partialSent = true;
         if (firstTime) convert(lp);
+      } else {
+        saveProgress('partial', step); // antes do contato: só a etapa, sem dado pessoal (planilha da Growth)
       }
       return go(state.i + 1);
     }
@@ -286,12 +288,35 @@
     return lead;
   }
 
+  /* ---------------- Progresso antes do contato (planilha da Growth) ----------------
+     Até a etapa de contato não existe lead. Para a Growth ver onde as pessoas param, cada etapa respondida
+     (e a desqualificação) vai para lp_forms_progresso SEM nome, WhatsApp ou e-mail. Não vai ao CRM nem à
+     retomada; só à planilha, na mesma linha (lead_id) que o lead ganha se terminar o contato. */
+  function saveProgress(stage, step, reason) {
+    if (!C.supabaseUrl || !C.supabaseAnonKey) return;
+    var a = state.answers;
+    var p = {
+      lead_id: CC.leadId, funnel: C.funnel, stage: stage, last_step: step.id,
+      step_number: state.i + 1, steps_total: STEPS.length,
+      atendentes: a.atendentes || '', cargo: a.cargo || '', empresa: a.empresa || '', segmento: a.segmento || '',
+      principal_dor: a.principal_dor || '', motivo: reason || '',
+      tempo_formulario_s: Math.round((Date.now() - state.formStart) / 1000),
+      attribution: CC.attr.session
+    };
+    fetch(C.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/lp_forms_salvar_progresso', {
+      method: 'POST', keepalive: true,
+      headers: { 'Content-Type': 'application/json', apikey: C.supabaseAnonKey, Authorization: 'Bearer ' + C.supabaseAnonKey },
+      body: JSON.stringify({ p: p })
+    }).catch(function () {});
+  }
+
   /* ---------------- Desqualificado ----------------
-     Acontece antes do WhatsApp, então não existe lead: nada vai para o Supabase, o CRM ou a Meta.
-     Só o evento lead_desqualificado (GA4) conta quantos saíram e por quê. A resposta fica na sessão:
-     se a pessoa recarregar a página, volta para a mesma tela em vez de tentar outra resposta. */
+     Acontece antes do WhatsApp, então não existe lead: nada vai para o CRM ou a Meta. Fica só o progresso
+     anônimo (planilha) e o evento lead_desqualificado (GA4), que contam quantos saíram e por quê. A resposta fica
+     na sessão: se a pessoa recarregar a página, volta para a mesma tela em vez de tentar outra resposta. */
   function disqualify(step, reason) {
     state.submitted = true;
+    saveProgress('disqualified', step, reason);
     var lead = { stage: 'disqualified', last_step: step.id, reason: reason, nome: '' };
     CC.sset('sessionStorage', 'cc_lead', JSON.stringify(lead));
     track('lead_desqualificado', { form_id: FORM_ID, disqualify_reason: reason, step_number: state.i + 1, step_name: step.id,

@@ -15,7 +15,14 @@
 //   ETIQUETA_IG_ID      id dessa etiqueta na plataforma (opcional, só para conferência)
 //   NYXELFY_WEBHOOK_URL webhook que recebe o body de cada lead (LP e Meta). Sem ele o envio falha e tenta de novo depois.
 //   PLANILHA_WEBHOOK_URL webhook do n8n que grava cada lead na planilha do Google (Leads dos Formulários). Idem.
-//   (As duas URLs ficam só nos segredos: este repositório é público e o endereço delas funciona como senha.)
+//   REDIRECT_WEBHOOK_URL webhook da Growth que recebe o lead do link de redirecionamento qualificado pela IA
+//                       (a automação deles distribui entre os vendedores). Sem ele a fila espera.
+//   TEMPLATE_REDIRECT   hsmId do template de recepção para quem confirmou o número na página /confirmar e não
+//                       chamou no WhatsApp em 10 minutos (vazio = ninguém recebe, a fila espera até 2 dias).
+//   TEMPLATE_REDIRECT_PARAMS variáveis desse template separadas por "|" (vazio = template sem variáveis).
+//   (As URLs ficam só nos segredos: este repositório é público e o endereço delas funciona como senha.)
+//
+// Tag de origem em todo body (pedido da Growth, 16/12): form_site (LP), form_nativo (Meta), redirecionamento.
 // SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY já existem em toda Edge Function.
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -33,6 +40,13 @@ const ETIQUETA_IG_ID = (Deno.env.get("ETIQUETA_IG_ID") ?? "").trim();
 const NYXELFY_URL = (Deno.env.get("NYXELFY_WEBHOOK_URL") ?? "").trim();
 const PLANILHA_URL = (Deno.env.get("PLANILHA_WEBHOOK_URL") ?? "").trim();
 const TEMPLATE_NO_EXPEDIENTE = (Deno.env.get("TEMPLATE_NO_EXPEDIENTE") ?? "").toLowerCase() === "true";
+const REDIRECT_URL = (Deno.env.get("REDIRECT_WEBHOOK_URL") ?? "").trim();
+const TEMPLATE_REDIRECT = (Deno.env.get("TEMPLATE_REDIRECT") ?? "").trim();
+const TEMPLATE_REDIRECT_PARAMS = (Deno.env.get("TEMPLATE_REDIRECT_PARAMS") ?? "").split("|").map((s) => s.trim()).filter(Boolean);
+
+const FUNIL_REDIRECT = "chatclean_lp_redirect";
+// deno-lint-ignore no-explicit-any
+const tagDo = (d: Record<string, any>) => d.funil === FUNIL_REDIRECT ? "redirecionamento" : "form_site";
 
 type Etiqueta = { nome: string; id: string };
 const ETQ_LP: Etiqueta = { nome: ETIQUETA_LP, id: ETIQUETA_LP_ID };
@@ -66,12 +80,18 @@ function dentroDoExpediente(agora = new Date()): boolean {
   return minutos >= 8 * 60 + 46 && minutos < 18 * 60;
 }
 
+// Janela para mandar template a quem não chamou (mesma regra da IA: nada entre 21h e 8h, horário de Fortaleza).
+function horaDeMandarTemplate(agora = new Date()): boolean {
+  const h = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Fortaleza", hour: "2-digit", hour12: false }).format(agora)) % 24;
+  return h >= 8 && h < 21;
+}
+
 // Cargo (LP principal desde 02/12). "Não tenho empresa" vira stage disqualified e não chega aqui.
 const CARGO: Record<string, string> = {
   dono_socio: "Dono(a) ou sócio(a)", gestor: "Gerente ou coordenador(a)", atendente_vendedor: "Atendente ou vendedor(a)",
   autonomo: "Autônomo(a), trabalha sozinho(a)", sem_empresa: "Não tem empresa",
 };
-const ATENDENTES: Record<string, string> = { "1": "Só eu", "2-5": "2 a 5", "6-10": "6 a 10", "11-20": "11 a 20", "21+": "Mais de 20" };
+const ATENDENTES: Record<string, string> = { "1": "Só eu", "2-5": "2 a 5", "6-10": "6 a 10", "11+": "Mais de 10", "11-20": "11 a 20", "21+": "Mais de 20" };
 const VOLUME: Record<string, string> = { ate_50: "Até 50", "50_100": "De 50 a 100", mais_100: "Mais de 100", nao_sei: "Não consigo contar" };
 const SEGMENTO: Record<string, string> = {
   advocacia: "Escritório de advocacia", industria: "Indústria", varejo: "Varejo / loja",
@@ -85,15 +105,27 @@ const DOR: Record<string, string> = {
   quero_automatizar: "Quero automatizar parte do atendimento",
   fora_horario: "Perco quem chama fora do horário",
   base_parada: "Tenho uma base de contatos parada",
+  // LP desde 16/12 (mesmas opções do formulário nativo da Meta, uma por produto)
+  ver_atendimento: "Saber o que acontece no meu atendimento",
+  demora_whatsapp: "Parar de perder cliente por demora no WhatsApp",
+  ia_atendimento: "Colocar IA para atender meus clientes",
+  disparo_base: "Fazer disparos em massa para a minha base de clientes",
+  api_oficial: "Ter o WhatsApp oficial da empresa, sem risco de bloqueio",
 };
 // Coluna funil de lp_forms_leads (CC_CONFIG.funnel de cada LP).
 const FUNIS: Record<string, string> = {
   chatclean_lp_quiz: "LP principal (diagnóstico)",
   chatclean_lp_black: "Black November",
+  chatclean_lp_redirect: "Link de redirecionamento (confirme seu número)",
 };
 const ETAPAS: Record<string, string> = {
   whatsapp: "WhatsApp", nome: "Nome", cargo: "Cargo", empresa: "Empresa", atendentes: "Quantidade de atendentes",
   volume_atendimentos: "Volume de atendimentos", segmento: "Segmento", principal_dor: "Principal dor", email: "E-mail",
+  contato: "Contato (nome, WhatsApp e e-mail)",
+  numero: "Confirmou o número", ia_qualificou: "Qualificado pela IA", ia_desqualificou: "Desqualificado pela IA",
+};
+const MOTIVOS: Record<string, string> = {
+  atendentes_1: "Atende sozinho (só eu)", sem_empresa: "Não tem empresa",
 };
 
 // deno-lint-ignore no-explicit-any
@@ -375,6 +407,13 @@ async function lerFila(view: string): Promise<Lead[]> {
 const STATUS_LP: Record<string, string> = {
   partial: "parou no meio do formulário", complete: "preencheu o formulário completo", disqualified: "desqualificado",
 };
+const STATUS_REDIRECT: Record<string, string> = {
+  partial: "confirmou o número (triagem no WhatsApp pendente)", complete: "qualificado pela IA no WhatsApp",
+  disqualified: "desqualificado pela IA no WhatsApp",
+};
+function statusDo(d: Lead): string {
+  return ((d.funil === FUNIL_REDIRECT ? STATUS_REDIRECT : STATUS_LP)[d.stage]) ?? d.stage;
+}
 const semNulos = (o: Lead): Lead => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
 
 function estadoNyx(d: Lead): string {
@@ -385,7 +424,9 @@ function corpoNyxLp(d: Lead) {
   const A = d.attribution ?? {};
   const F = d.first_touch ?? {};
   // deno-lint-ignore no-unused-vars
-  const { attribution, first_touch, nyxelfy_estado, nyxelfy_enviado_em, nyxelfy_tentativas, nyxelfy_erro, ...resto } = d;
+  const { attribution, first_touch, nyxelfy_estado, nyxelfy_enviado_em, nyxelfy_tentativas, nyxelfy_erro, ...todos } = d;
+  // Controle interno das filas do redirecionamento não vai no body.
+  const resto = Object.fromEntries(Object.entries(todos).filter(([k]) => !k.startsWith("redirect_")));
   const lead = {
     ...resto,
     utm_source: A.utm_source ?? null, utm_medium: A.utm_medium ?? null, utm_campaign: A.utm_campaign ?? null,
@@ -396,11 +437,12 @@ function corpoNyxLp(d: Lead) {
     ft_landing_page: F.landing_page ?? null, ft_referrer: F.referrer ?? null,
   };
   const etapa = (d.last_step ?? "").toString().replace(/_digitando$/, "");
+  const tag = tagDo(d);
   return {
-    origem: "lp_forms", tabela: "lp_forms_leads", historico: false,
-    evento: d.stage, status: STATUS_LP[d.stage] ?? d.stage,
+    origem: "lp_forms", tag, tabela: "lp_forms_leads", historico: false,
+    evento: d.stage, status: statusDo(d),
     ultima_etapa_legivel: ETAPAS[etapa] ?? (etapa || null),
-    lead,
+    lead: { tag, status: statusDo(d), ultima_etapa_legivel: ETAPAS[etapa] ?? (etapa || null), ...lead },
     attribution: semNulos({
       utm_source: A.utm_source, utm_medium: A.utm_medium, utm_campaign: A.utm_campaign, utm_content: A.utm_content,
       utm_term: A.utm_term, utm_id: A.utm_id, fbclid: A.fbclid, landing_page: A.landing_page, referrer: A.referrer,
@@ -413,8 +455,28 @@ function corpoNyxIg(d: Lead) {
   // deno-lint-ignore no-unused-vars
   const { nyxelfy_enviado_em, nyxelfy_tentativas, nyxelfy_erro, ...lead } = d;
   return {
-    origem: "meta_forms", tabela: "ig_forms_leads", historico: false,
-    evento: "complete", status: "formulário da Meta (sempre completo)", lead,
+    origem: "meta_forms", tag: "form_nativo", tabela: "ig_forms_leads", historico: false,
+    evento: "complete", status: "formulário da Meta (sempre completo)", lead: { tag: "form_nativo", ...lead },
+  };
+}
+
+// Progresso anônimo da LP (lp_forms_progresso): só vai à planilha, na mesma aba e com o mesmo lead_id do lead,
+// então quem termina o formulário tem a linha completada depois pelo lp_forms_leads.
+function corpoProgresso(d: Lead) {
+  const A = d.attribution ?? {};
+  // deno-lint-ignore no-unused-vars
+  const { attribution, planilha_estado, planilha_enviado_em, planilha_tentativas, planilha_erro, ...resto } = d;
+  const status = d.stage === "disqualified" ? "desqualificado na LP" : "parou no meio do formulário (sem WhatsApp)";
+  const etapa = ETAPAS[d.last_step] ?? d.last_step;
+  return {
+    origem: "lp_forms", tag: "form_site", tabela: "lp_forms_progresso", historico: false,
+    evento: d.stage, status, ultima_etapa_legivel: etapa,
+    lead: {
+      tag: "form_site", status, ultima_etapa_legivel: etapa, ...resto,
+      motivo_desqualificacao: d.motivo ? (MOTIVOS[d.motivo] ?? d.motivo) : null,
+      utm_source: A.utm_source ?? null, utm_medium: A.utm_medium ?? null, utm_campaign: A.utm_campaign ?? null,
+      utm_content: A.utm_content ?? null, utm_term: A.utm_term ?? null, landing_page: A.landing_page ?? null,
+    },
   };
 }
 
@@ -458,17 +520,100 @@ async function processarNyxIg(d: Lead) {
   }
 }
 
+const atualizarProgresso = (leadId: string, campos: Record<string, unknown>) => atualizar("lp_forms_progresso", "lead_id", leadId, campos);
+
+async function processarProgresso(d: Lead) {
+  const estado = `${d.stage}|${d.last_step ?? ""}`;
+  try {
+    await postarPlanilha(corpoProgresso(d));
+    await atualizarProgresso(d.lead_id, { planilha_estado: estado, planilha_enviado_em: new Date().toISOString(), planilha_tentativas: 0, planilha_erro: null });
+    return { lead_id: d.lead_id, estado, ok: true };
+  } catch (e) {
+    const erro = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+    await atualizarProgresso(d.lead_id, { planilha_tentativas: (d.planilha_tentativas ?? 0) + 1, planilha_erro: erro });
+    return { lead_id: d.lead_id, estado, ok: false, erro };
+  }
+}
+
 // Cada lead sai um de cada vez, na ordem de chegada: o webhook recebe os eventos do mesmo lead na sequência certa.
 async function enviarNyxelfy() {
   const lp: unknown[] = [];
   const ig: unknown[] = [];
+  const progresso: unknown[] = [];
   try {
     for (const d of await lerFila("lp_forms_leads_nyxelfy_pendentes")) lp.push(await processarNyxLp(d));
     for (const d of await lerFila("ig_forms_leads_nyxelfy_pendentes")) ig.push(await processarNyxIg(d));
+    for (const d of await lerFila("lp_forms_progresso_planilha_pendentes")) progresso.push(await processarProgresso(d));
   } catch (e) {
     console.error("nyxelfy", e instanceof Error ? e.message : String(e));
   }
-  return { lp, ig };
+  return { lp, ig, progresso };
+}
+
+/* ---------------- Link de redirecionamento (funil chatclean_lp_redirect) ----------------
+   A página /confirmar grava só o número. Quem faz a triagem é a IA da ChatClean, no WhatsApp oficial; ela registra
+   a chegada e o resultado pela função ia_redirect_registrar. Aqui ficam só duas filas:
+   1. lp_forms_redirect_webhook_pendentes: qualificado pela IA -> webhook da Growth (REDIRECT_WEBHOOK_URL), que
+      distribui entre os vendedores e manda o template pelo número de cada um.
+   2. lp_forms_redirect_template_pendentes: confirmou o número e não chamou em 10 min -> template de recepção
+      (TEMPLATE_REDIRECT) pelo canal oficial; a resposta cai na IA. Só entre 8h e 21h. */
+
+async function processarRedirectWebhook(d: Lead) {
+  try {
+    if (!REDIRECT_URL) throw new Error("segredo REDIRECT_WEBHOOK_URL não configurado");
+    const corpo = { ...corpoNyxLp(d), evento: "qualificado" };
+    await postarJson(REDIRECT_URL, "webhook do redirecionamento", corpo);
+    await atualizarLead(d.lead_id, { redirect_webhook_enviado_em: new Date().toISOString(), redirect_webhook_erro: null });
+    return { lead_id: d.lead_id, ok: true };
+  } catch (e) {
+    const erro = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+    await atualizarLead(d.lead_id, { redirect_webhook_tentativas: (d.redirect_webhook_tentativas ?? 0) + 1, redirect_webhook_erro: erro });
+    return { lead_id: d.lead_id, ok: false, erro };
+  }
+}
+
+async function processarRedirectTemplate(d: Lead) {
+  const number = (d.whatsapp ?? "").toString().replace(/\D/g, "");
+  try {
+    if (!/^55\d{10,11}$/.test(number)) throw new Error("numero de WhatsApp fora do formato 55 + DDD + numero");
+    const nota = [
+      "LEAD DO LINK DE REDIRECIONAMENTO - confirmou o número e não chamou no WhatsApp em 10 minutos",
+      "",
+      "WhatsApp: " + number,
+      "Template de recepção enviado. Quando ele responder, a IA faz a triagem.",
+      "Protocolo: " + d.lead_id,
+    ].join("\n");
+    const r = await fetch(PUSH_URL, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        number, externalKey: `lpredirect-${d.lead_id}-recepcao`, note: { body: nota },
+        templateId: TEMPLATE_REDIRECT, params: TEMPLATE_REDIRECT_PARAMS,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const resposta = await r.text();
+    if (!r.ok) throw new Error(`CRM respondeu ${r.status}: ${resposta.slice(0, 300)}`);
+    await atualizarLead(d.lead_id, { redirect_template_enviado_em: new Date().toISOString(), redirect_template_erro: null });
+    return { lead_id: d.lead_id, ok: true };
+  } catch (e) {
+    const erro = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+    await atualizarLead(d.lead_id, { redirect_template_tentativas: (d.redirect_template_tentativas ?? 0) + 1, redirect_template_erro: erro });
+    return { lead_id: d.lead_id, ok: false, erro };
+  }
+}
+
+async function enviarRedirect() {
+  const webhook: unknown[] = [];
+  let template: unknown = [];
+  try {
+    for (const d of await lerFila("lp_forms_redirect_webhook_pendentes")) webhook.push(await processarRedirectWebhook(d));
+    if (!PUSH_URL || MODO_TESTE || !TEMPLATE_REDIRECT) template = "aguardando TEMPLATE_REDIRECT (ou modo teste)";
+    else if (!horaDeMandarTemplate()) template = "fora da janela 8h-21h";
+    else template = await Promise.all((await lerFila("lp_forms_redirect_template_pendentes")).map(processarRedirectTemplate));
+  } catch (e) {
+    console.error("redirect", e instanceof Error ? e.message : String(e));
+  }
+  return { webhook, template };
 }
 
 // O segredo do agendamento é gerado e guardado no Vault do banco; a conferência é feita lá (lp_forms_cron_autorizado).
@@ -485,8 +630,9 @@ Deno.serve(async (req) => {
   if (!(await autorizado(req))) return new Response("nao autorizado", { status: 401 });
   // Planilha e webhook da Nyxelfy primeiro: não dependem do CRM, e uma falha deles não trava os envios abaixo.
   const nyxelfy = await enviarNyxelfy();
+  const redirect = await enviarRedirect();
   // Sem a URL do Push nada é enviado e os leads continuam na fila, esperando a configuração.
-  if (!PUSH_URL) return Response.json({ aguardando: "segredo CHATCLEAN_PUSH_URL ainda nao configurado", processados: 0, nyxelfy });
+  if (!PUSH_URL) return Response.json({ aguardando: "segredo CHATCLEAN_PUSH_URL ainda nao configurado", processados: 0, nyxelfy, redirect });
 
   // Primeiro a fila de etiqueta, depois os envios: assim um lead enviado agora não é etiquetado duas vezes na mesma execução.
   const re = await fetch(`${SUPABASE_URL}/rest/v1/lp_forms_leads_etiquetar?select=*&limit=20`, { headers: dbHeaders });
@@ -503,5 +649,5 @@ Deno.serve(async (req) => {
   const etiquetasIg = ETIQUETA_IG ? await Promise.all((await lerFila("ig_forms_leads_etiquetar")).map(processarEtiquetaIg)) : [];
   const resultadosIg = await Promise.all((await lerFila("ig_forms_leads_pendentes")).map(processarIg));
 
-  return Response.json({ modo_teste: MODO_TESTE, processados: resultados.length, resultados, etiquetas, meta: { resultados: resultadosIg, etiquetas: etiquetasIg }, nyxelfy });
+  return Response.json({ modo_teste: MODO_TESTE, processados: resultados.length, resultados, etiquetas, meta: { resultados: resultadosIg, etiquetas: etiquetasIg }, nyxelfy, redirect });
 });

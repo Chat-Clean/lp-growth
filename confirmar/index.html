@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChatClean | Confirme seu WhatsApp</title>
+<meta name="description" content="Confirme seu WhatsApp e receba o diagnóstico do atendimento da sua empresa direto na conversa com a ChatClean.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1f4a34">
+
+<!-- Funil do link de redirecionamento (Growth, 16/12/2026). Precisa vir entre config.js e tracking.js:
+     o tracking.js lê o funil ao carregar e o manda em todo evento do dataLayer. -->
+<script src="../js/config.js"></script>
+<script>window.CC_CONFIG.funnel = 'chatclean_lp_redirect';</script>
+<script src="../js/tracking.js"></script>
+
+<!-- Tintim: rastreamento das conversas de WhatsApp vindas da página -->
+<script>
+(function (window, document, script) {
+  if (!window.tt) {
+    window.tt = window.tt || {};
+    var c = document.getElementsByTagName('head')[0];
+    var k = document.createElement('script');
+    k.async = 1; k.src = script; c.appendChild(k);
+  }
+  window.tt.accountCode = '1d5367b1-6da3-45a2-b951-2e6c5379dc1e';
+})(window, document, '//s.tintim.app/static/core/tintim-1.0.js');
+</script>
+<!-- Sem ClickMetrics de propósito: ele cria o ticket e o passa a um vendedor na hora, e quem faz a triagem
+     deste funil é a IA da ChatClean. -->
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" type="image/svg+xml" href="../assets/icone-chatclean.svg">
+<link rel="stylesheet" href="../css/style.css">
+<style>
+  .confirm { min-height: 100vh; min-height: 100svh; padding-bottom: 32px; }
+  .confirm .hero-grid { align-items: start; }
+  .confirm h1 { font-size: clamp(32px, 8.4vw, 52px); }
+  .confirm-card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 22px;
+    padding: 24px 20px 22px; box-shadow: 0 24px 60px rgba(20, 35, 27, .10);
+  }
+  .confirm-card h2 { margin: 0 0 6px; font-size: 19px; font-weight: 700; line-height: 1.3; }
+  .confirm-card .hint { margin: 0 0 18px; color: var(--muted); font-size: 14.5px; }
+  .confirm-card .hint b { color: var(--text); font-weight: 600; }
+  .confirm-card .field label.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .steps-mini { list-style: none; margin: 22px 0 0; padding: 0; display: grid; gap: 12px; }
+  .steps-mini li { display: flex; gap: 12px; align-items: flex-start; font-size: 14.5px; color: var(--muted); }
+  .steps-mini b { color: var(--text); font-weight: 600; }
+  .steps-mini .n {
+    flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--accent-soft); color: var(--brand); font-weight: 700; font-size: 13px;
+  }
+  .sent { display: none; text-align: center; }
+  .confirm-card.is-sent form { display: none; }
+  .confirm-card.is-sent .sent { display: block; }
+  .sent p { color: var(--muted); margin: 8px 0 18px; }
+  @media (min-width: 860px) {
+    .confirm-card { padding: 32px 30px 28px; }
+    .confirm .hero-grid { padding-top: 56px; }
+  }
+</style>
+</head>
+<body>
+
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-MWJX4GJ2" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+
+<header class="hero confirm">
+  <div class="wrap">
+    <div class="top">
+      <img class="logo" src="../assets/logo-chatclean.svg" alt="ChatClean" width="2560" height="500">
+    </div>
+
+    <div class="hero-grid">
+      <div>
+        <span class="eyebrow"><i></i>Diagnóstico do atendimento, sem custo</span>
+        <h1>Confirme seu WhatsApp e receba o <em>diagnóstico</em> na conversa</h1>
+        <p class="lead">Em poucos minutos, pelo WhatsApp oficial da ChatClean, a gente entende como a sua equipe atende hoje e mostra onde ela está perdendo vendas.</p>
+        <ol class="steps-mini">
+          <li><span class="n">1</span><span><b>Confirme o número</b> do WhatsApp em que você quer conversar.</span></li>
+          <li><span class="n">2</span><span><b>Responda 4 perguntas rápidas</b> sobre o atendimento da sua empresa.</span></li>
+          <li><span class="n">3</span><span><b>Fale com um especialista</b> da ChatClean pelo WhatsApp.</span></li>
+        </ol>
+      </div>
+
+      <div class="confirm-card" id="card">
+        <form class="step-input" id="form" novalidate>
+          <h2>Qual é o seu WhatsApp?</h2>
+          <p class="hint">Digite o <b>DDD + celular</b>. O <b>+55</b> do Brasil já está incluído.</p>
+          <div class="field field-phone" id="fPhone">
+            <label class="sr" for="f_whatsapp">WhatsApp com DDD</label>
+            <div class="phone">
+              <span class="ddi" title="Brasil (+55)"><svg viewBox="0 0 28 20" aria-hidden="true"><rect width="28" height="20" rx="3" fill="#229e45"/><path d="M14 2.5 25.5 10 14 17.5 2.5 10z" fill="#f8e509"/><circle cx="14" cy="10" r="4.6" fill="#2b49a3"/></svg><b>+55</b></span>
+              <div class="ph-in"><input id="f_whatsapp" name="whatsapp" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="DDD + celular" aria-describedby="tip_whatsapp"><span class="ghost" aria-hidden="true"></span></div>
+            </div>
+            <div class="err"></div>
+            <div class="tip" id="tip_whatsapp" aria-live="polite"></div>
+          </div>
+          <button class="btn btn-block" type="submit" id="go">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.8 14.1c-.2.7-1.4 1.3-2 1.4-.5.1-1.2.1-1.9-.1-.4-.1-1-.3-1.7-.6-3-1.3-4.9-4.3-5-4.5-.2-.2-1.2-1.6-1.2-3 0-1.4.8-2.1 1-2.4.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .7.5l.9 2.2c.1.2.1.4 0 .6l-.3.6-.5.5c-.2.2-.3.4-.1.7.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.5 1.5.3.1.5.1.7-.1l.8-1c.2-.3.4-.2.7-.1l2 1c.3.1.5.2.6.3.1.1.1.7-.1 1.4Z"/></svg>
+            Continuar no WhatsApp
+          </button>
+          <p class="privacy">Ao continuar, você concorda em receber o contato da ChatClean pelo WhatsApp. <a id="privacyLink" href="#" target="_blank" rel="noopener">Política de Privacidade</a>.</p>
+        </form>
+
+        <div class="sent" aria-live="polite">
+          <h2>Pronto! Abrimos o WhatsApp para você</h2>
+          <p>Se a conversa não abriu, toque no botão abaixo e envie a mensagem.</p>
+          <a class="btn btn-block" id="waAgain" href="#" target="_blank" rel="noopener">Abrir o WhatsApp</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<script src="../js/confirmar.js"></script>
+</body>
+</html>
