@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChatClean | Disparos em massa no WhatsApp oficial</title>
+<meta name="description" content="Chame a sua base inteira no WhatsApp de uma vez, pela API Oficial, e receba cada resposta direto na sua equipe. Simule o retorno com os números da sua empresa.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1f4a34">
+
+<!-- Configuração e dataLayer precisam rodar antes do GTM (que é carregado dentro de tracking.js) -->
+<script src="/js/config.js"></script>
+<script>
+/* LP de disparos: o que muda em relação à LP principal. O restante (WhatsApp, Supabase, GTM) vem do config.js.
+   As perguntas em texto ('atendentes', 'cargo'...) são as mesmas da LP principal, definidas no js/app.js. */
+Object.assign(window.CC_CONFIG, {
+  funnel: 'chatclean_lp_disparos',
+  storeKey: '_disparos',
+  quiz: {
+    formId: 'quiz_disparos',
+    principalDor: 'disparo_base',
+    extraFields: ['tamanho_base', 'objetivo_disparo'], // colunas de lp_forms_leads (migração 20261223)
+    steps: [
+      { id: 'tamanho_base', type: 'single',
+        title: 'Quantos contatos de clientes a sua empresa tem hoje?',
+        hint: 'Vale planilha, agenda do celular ou sistema. Pode ser um número aproximado.',
+        options: [['ate_500', 'Até 500'], ['500_2000', 'De 500 a 2 mil'], ['2000_10000', 'De 2 mil a 10 mil'],
+                  ['10000+', 'Mais de 10 mil'], ['nao_sei', 'Não sei dizer']] },
+      { id: 'objetivo_disparo', type: 'single',
+        title: 'O que você quer fazer primeiro com os disparos?',
+        options: [['reativar', 'Trazer de volta quem parou de comprar'], ['promocao', 'Divulgar promoções e lançamentos'],
+                  ['orcamento', 'Retomar orçamentos que não fecharam'], ['avisos', 'Avisar e lembrar clientes (agenda, entrega, cobrança)']] },
+      'atendentes', 'cargo', 'empresa',
+      { id: 'contato', title: 'Com quem a gente fala sobre os seus disparos?' },
+      'segmento'
+    ],
+    analyzingTitle: 'Organizando as suas respostas',
+    analyzingItems: ['Tamanho da sua base', 'Objetivo dos disparos', 'Perfil do seu segmento'],
+    doneText: 'Nosso time vai te chamar no WhatsApp para falar dos disparos da sua empresa.',
+    whatsappText: 'Olá! Acabei de preencher o formulário de disparos no site da ChatClean.'
+  }
+});
+</script>
+<script src="/js/tracking.js"></script>
+
+<!-- Tintim: rastreamento das conversas de WhatsApp vindas da LP -->
+<script>
+(function (window, document, script) {
+  if (!window.tt) {
+    window.tt = window.tt || {};
+    var c = document.getElementsByTagName('head')[0];
+    var k = document.createElement('script');
+    k.async = 1; k.src = script; c.appendChild(k);
+  }
+  window.tt.accountCode = '1d5367b1-6da3-45a2-b951-2e6c5379dc1e';
+})(window, document, '//s.tintim.app/static/core/tintim-1.0.js');
+</script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" type="image/svg+xml" href="/assets/icone-chatclean.svg">
+<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/css/disparos.css">
+</head>
+<body>
+
+<!-- Google Tag Manager (noscript): trocar o ID junto com o CC_CONFIG.gtmId -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-MWJX4GJ2" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="top">
+      <img class="logo" src="/assets/logo-chatclean.svg" alt="ChatClean" width="2560" height="500">
+    </div>
+
+    <div class="hero-grid">
+      <div>
+        <span class="eyebrow"><i></i>Disparos em massa no WhatsApp oficial</span>
+        <h1>A próxima venda já está na <em>sua lista de contatos</em></h1>
+        <p class="lead">Quem já comprou ou pediu orçamento conhece a sua empresa e só precisa ser lembrado. Com a ChatClean, você chama essa base inteira de uma vez, e cada resposta cai direto na sua equipe.</p>
+        <button class="btn" type="button" data-cta="hero">
+          Quero fazer disparos
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+        <p class="cta-note">Indicado para empresas com 2 ou mais pessoas no atendimento.</p>
+        <div class="trust"><span class="stars" aria-hidden="true">★★★★★</span>+300 empresas já atendem com a ChatClean</div>
+      </div>
+
+      <div>
+        <div class="camp" role="img" aria-label="Exemplo de campanha: a mensagem enviada, o andamento do envio e as respostas chegando para a equipe">
+          <div class="camp-top">
+            <div><b>Clientes que não voltaram</b><small>Campanha para 2.000 contatos</small></div>
+            <span class="camp-live"><i></i>Enviando</span>
+          </div>
+          <div class="camp-msg">Oi, <em>Marina</em>! Faz um tempo que você não aparece por aqui. Separamos uma condição especial para a sua volta. Quer ver?</div>
+          <div class="camp-stats">
+            <div><span>Enviadas</span><i style="--w:100%;--d:0"></i><b>2.000</b></div>
+            <div><span>Entregues</span><i style="--w:95%;--d:1"></i><b>1.900</b></div>
+            <div><span>Lidas</span><i style="--w:64%;--d:2"></i><b>1.280</b></div>
+            <div><span>Respostas</span><i style="--w:10%;--d:3;--cor:#d9b45c"></i><b>200</b></div>
+          </div>
+          <div class="camp-reply"><span class="av">MA</span><div>Quero ver sim!<small>Marina foi para a fila de Vendas</small></div></div>
+          <div class="camp-reply"><span class="av">JP</span><div>Ainda tem no tamanho M?<small>João foi para a fila de Vendas</small></div></div>
+        </div>
+        <p class="fine">Tela e números ilustrativos</p>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- AUTORIDADE -->
+<div class="proof-band">
+  <div class="wrap">
+    <div class="proof">
+      <div><b>300<span>+</span></b><small>empresas atendidas</small></div>
+      <div><b>50M<span>+</span></b><small>mensagens trocadas por mês</small></div>
+      <div><b>70<span>%</span></b><small>mais rápido para responder</small></div>
+      <div><b>24<span>/7</span></b><small>atendimento automático</small></div>
+    </div>
+  </div>
+</div>
+
+<main>
+  <section class="section">
+    <div class="wrap">
+      <h2>O contato que você já pagou para ter está parado</h2>
+      <p>Cada cliente da sua lista custou anúncio, tempo ou indicação. Quando ninguém chama de novo, ele compra de quem lembrou dele primeiro.</p>
+      <div class="versus">
+        <div>
+          <h3>Do jeito que quase todo mundo faz</h3>
+          <ul>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg><span>A equipe copia e cola a mesma mensagem, um cliente por vez</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg><span>A lista de transmissão comum só chega em quem salvou o seu número</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg><span>Programa pirata de disparo coloca o número da empresa em risco</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg><span>Ninguém sabe quem recebeu, quem leu e quem ficou sem resposta</span></li>
+          </ul>
+        </div>
+        <div class="on">
+          <h3>Com os disparos da ChatClean</h3>
+          <ul>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Uma campanha chama a lista inteira, no dia e na hora que você marcar</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>A mensagem chega mesmo para quem nunca salvou o seu contato</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>O envio sai pela API Oficial do WhatsApp, com o texto aprovado pela Meta</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Você acompanha enviadas, entregues, lidas e respondidas em cada campanha</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section tint">
+    <div class="wrap">
+      <h2>Escolha o objetivo e veja a mensagem que o seu cliente recebe</h2>
+      <p>Cada envio tem um motivo claro e botões para o cliente responder com um toque.</p>
+      <div class="usos">
+        <div class="uso-list" role="tablist" aria-label="Objetivos de disparo">
+          <button class="uso" type="button" role="tab" id="uso-reativar" aria-controls="foneChat" data-uso="reativar"><b>Trazer de volta quem parou de comprar</b><span>Quem já confiou em você uma vez decide mais rápido</span></button>
+          <button class="uso" type="button" role="tab" id="uso-promocao" aria-controls="foneChat" data-uso="promocao"><b>Divulgar promoções e lançamentos</b><span>A novidade chega no mesmo dia para toda a base</span></button>
+          <button class="uso" type="button" role="tab" id="uso-orcamento" aria-controls="foneChat" data-uso="orcamento"><b>Retomar orçamentos que não fecharam</b><span>Muita venda se perde só porque ninguém voltou a falar</span></button>
+          <button class="uso" type="button" role="tab" id="uso-avisos" aria-controls="foneChat" data-uso="avisos"><b>Avisar e lembrar clientes</b><span>Agenda, entrega e cobrança com menos falta e menos ligação</span></button>
+        </div>
+        <div class="fone">
+          <div class="fone-top"><img src="/assets/icone-chatclean.svg" alt="" width="32" height="32"><div>Sua empresa<small>Conta comercial</small></div></div>
+          <div class="fone-chat" id="foneChat" role="tabpanel" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <h2>Disparar é a parte fácil, vender é atender quem responde</h2>
+      <p>Na ChatClean, a campanha e o atendimento ficam no mesmo lugar. Quando as respostas chegam juntas, a sua equipe já está pronta.</p>
+      <div class="cards" id="cards">
+        <article class="card">
+          <div class="viz viz-team" aria-hidden="true">
+            <div class="team">
+              <span class="num"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Uma campanha</span>
+              <svg class="wires" viewBox="0 0 240 52" fill="none">
+                <g class="base"><path d="M120 0C120 28 30 22 30 52"/><path d="M120 0C120 28 90 22 90 52"/><path d="M120 0C120 28 150 22 150 52"/><path d="M120 0C120 28 210 22 210 52"/></g>
+                <g class="pulse"><path pathLength="1" style="--d:0" d="M120 0C120 28 30 22 30 52"/><path pathLength="1" style="--d:2" d="M120 0C120 28 90 22 90 52"/><path pathLength="1" style="--d:1" d="M120 0C120 28 150 22 150 52"/><path pathLength="1" style="--d:3" d="M120 0C120 28 210 22 210 52"/></g>
+              </svg>
+              <div class="people"><span style="--d:0">AN</span><span style="--d:2">BE</span><span style="--d:1">CÉ</span><span style="--d:3">DI</span></div>
+            </div>
+          </div>
+          <h3>A mensagem certa para cada grupo</h3>
+          <p>Separe os contatos por etiqueta e mande só para quem faz sentido. Cada pessoa recebe a mensagem com o próprio nome.</p>
+        </article>
+
+        <article class="card card--dark">
+          <div class="viz viz-inbox" aria-hidden="true">
+            <div class="row" style="--d:0;--l:78%"><span class="ch ch-wa"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.8 14.1c-.2.7-1.4 1.3-2 1.4-.5.1-1.2.1-1.9-.1-.4-.1-1-.3-1.7-.6-3-1.3-4.9-4.3-5-4.5-.2-.2-1.2-1.6-1.2-3 0-1.4.8-2.1 1-2.4.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .7.5l.9 2.2c.1.2.1.4 0 .6l-.3.6-.5.5c-.2.2-.3.4-.1.7.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.5 1.5.3.1.5.1.7-.1l.8-1c.2-.3.4-.2.7-.1l2 1c.3.1.5.2.6.3.1.1.1.7-.1 1.4Z"/></svg></span><span class="ln"></span><b>2</b></div>
+            <div class="row" style="--d:1;--l:54%"><span class="ch ch-wa"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.8 14.1c-.2.7-1.4 1.3-2 1.4-.5.1-1.2.1-1.9-.1-.4-.1-1-.3-1.7-.6-3-1.3-4.9-4.3-5-4.5-.2-.2-1.2-1.6-1.2-3 0-1.4.8-2.1 1-2.4.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .7.5l.9 2.2c.1.2.1.4 0 .6l-.3.6-.5.5c-.2.2-.3.4-.1.7.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.5 1.5.3.1.5.1.7-.1l.8-1c.2-.3.4-.2.7-.1l2 1c.3.1.5.2.6.3.1.1.1.7-.1 1.4Z"/></svg></span><span class="ln"></span><b>1</b></div>
+            <div class="row" style="--d:2;--l:88%"><span class="ch ch-wa"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.8 14.1c-.2.7-1.4 1.3-2 1.4-.5.1-1.2.1-1.9-.1-.4-.1-1-.3-1.7-.6-3-1.3-4.9-4.3-5-4.5-.2-.2-1.2-1.6-1.2-3 0-1.4.8-2.1 1-2.4.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .7.5l.9 2.2c.1.2.1.4 0 .6l-.3.6-.5.5c-.2.2-.3.4-.1.7.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.5 1.5.3.1.5.1.7-.1l.8-1c.2-.3.4-.2.7-.1l2 1c.3.1.5.2.6.3.1.1.1.7-.1 1.4Z"/></svg></span><span class="ln"></span><b>3</b></div>
+            <div class="row" style="--d:3;--l:62%"><span class="ch ch-wa"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.8 14.1c-.2.7-1.4 1.3-2 1.4-.5.1-1.2.1-1.9-.1-.4-.1-1-.3-1.7-.6-3-1.3-4.9-4.3-5-4.5-.2-.2-1.2-1.6-1.2-3 0-1.4.8-2.1 1-2.4.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .7.5l.9 2.2c.1.2.1.4 0 .6l-.3.6-.5.5c-.2.2-.3.4-.1.7.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.5 1.5.3.1.5.1.7-.1l.8-1c.2-.3.4-.2.7-.1l2 1c.3.1.5.2.6.3.1.1.1.7-.1 1.4Z"/></svg></span><span class="ln"></span><b>1</b></div>
+          </div>
+          <h3>Cada resposta com um responsável</h3>
+          <p>Quem responde entra na fila da equipe com o histórico na tela. Nenhum interessado fica esperando no meio da campanha.</p>
+        </article>
+
+        <article class="card">
+          <div class="viz viz-funnel" aria-hidden="true">
+            <div class="st" style="--w:100%;--d:0"><span>Enviadas</span><i></i><b>500</b></div>
+            <div class="st s2" style="--w:95%;--d:1"><span>Entregues</span><i></i><b>475</b></div>
+            <div class="st s3" style="--w:64%;--d:2"><span>Lidas</span><i></i><b>320</b></div>
+            <div class="st s4" style="--w:12%;--d:3"><span>Respostas</span><i></i><b>60</b></div>
+          </div>
+          <h3>O resultado de cada campanha na tela</h3>
+          <p>Veja quem recebeu, quem leu e quem respondeu, contato por contato, e baixe o relatório para comparar um envio com o outro.</p>
+        </article>
+
+        <article class="card card--dark">
+          <div class="viz viz-chat" aria-hidden="true">
+            <div class="bub in">Vi a promoção! Vale até quando?</div>
+            <span class="stamp">21:47</span>
+            <div class="reply">
+              <div class="bub typing"><i></i><i></i><i></i></div>
+              <div class="bub out">Vale até sexta. Quer que eu separe o seu?</div>
+            </div>
+          </div>
+          <h3>IA para responder fora do horário</h3>
+          <p>O cliente viu a mensagem à noite? A IA tira as dúvidas mais comuns e chama um atendente quando precisa.</p>
+        </article>
+      </div>
+
+      <div class="car-nav" id="cardsNav">
+        <button class="car-btn" type="button" data-dir="-1" aria-label="Card anterior"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <div class="dots" id="cardsDots"></div>
+        <button class="car-btn" type="button" data-dir="1" aria-label="Próximo card"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+      <div class="cta-band">
+        <button class="btn" type="button" data-cta="section_beneficios">
+          Quero fazer disparos
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section class="section tint">
+    <div class="wrap">
+      <h2>Quanto a sua base pode vender em um envio</h2>
+      <p>Mexa nos números até ficarem parecidos com os da sua empresa.</p>
+      <div class="sim" id="sim" data-custo="0.33">
+        <div class="sim-in">
+          <div><label for="sBase"><span>Contatos que vão receber</span><output id="oBase" for="sBase"></output></label><input id="sBase" type="range" min="250" max="20000" step="250" value="2000"></div>
+          <div><label for="sTaxa"><span>De cada 100 que recebem, quantos compram</span><output id="oTaxa" for="sTaxa"></output></label><input id="sTaxa" type="range" min="0.5" max="5" step="0.5" value="1"></div>
+          <div><label for="sTicket"><span>Valor médio de uma venda</span><output id="oTicket" for="sTicket"></output></label><input id="sTicket" type="range" min="20" max="3000" step="10" value="150"></div>
+        </div>
+        <div class="sim-out" aria-live="polite">
+          <div><span>Vendas geradas pelo envio</span><b class="sim-big" id="rFatura"></b></div>
+          <div class="sim-row">
+            <div><b id="rVendas"></b><small>clientes comprando</small></div>
+            <div><b id="rCusto"></b><small>custo do envio na Meta</small></div>
+          </div>
+          <p class="sim-volta" id="rVolta"></p>
+        </div>
+      </div>
+      <p class="nota">Simulação feita com os números que você escolheu, sem promessa de resultado. O custo usa R$ 0,33 por mensagem de marketing, valor de referência cobrado pela Meta. O plano da ChatClean e as mensagens trocadas depois da resposta não entram na conta.</p>
+      <div class="cta-band">
+        <button class="btn" type="button" data-cta="section_simulador">
+          Quero fazer disparos
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <h2>Da sua lista até a primeira resposta</h2>
+      <p>Nosso time acompanha você na configuração e no primeiro envio.</p>
+      <div class="passos">
+        <ol>
+          <li><div><h3>Traga os seus contatos</h3><p>Planilha, agenda ou outro sistema. Eles entram na plataforma organizados por etiqueta.</p></div></li>
+          <li><div><h3>Aprove a mensagem</h3><p>O texto vai para a análise da Meta antes do envio, e a gente ajuda a escrever do jeito que costuma passar.</p></div></li>
+          <li><div><h3>Dispare e atenda</h3><p>Marque o dia e a hora. As respostas chegam na fila da equipe, prontas para virar venda.</p></div></li>
+        </ol>
+        <div>
+        <div class="video" id="video">
+          <button class="video-facade" type="button" id="videoFacade" aria-label="Assistir ao vídeo">
+            <span class="play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg></span>
+          </button>
+        </div>
+        <p class="video-cap">Conheça em 7 minutos a nossa ferramenta</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section tint">
+    <div class="wrap">
+      <h2>Dúvidas de quem vai disparar pela primeira vez</h2>
+      <div class="faq">
+        <details><summary>Meu número pode ser bloqueado?</summary><p>O envio sai pela API Oficial do WhatsApp, com mensagens aprovadas pela Meta, e não por programa pirata. A Meta também acompanha a qualidade do número, então o cuidado é mandar para quem conhece a sua empresa e tem interesse no assunto. A gente orienta você nisso desde o primeiro envio.</p></details>
+        <details><summary>Quanto custa cada mensagem?</summary><p>A Meta cobra por mensagem enviada, direto no seu cartão. O valor de referência é R$ 0,33 para mensagem de marketing, como promoção, e R$ 0,04 para mensagem de utilidade, como lembrete de agenda. O plano da ChatClean é à parte e depende do tamanho da sua equipe.</p></details>
+        <details><summary>Quantas pessoas consigo chamar por dia?</summary><p>Um número novo costuma começar com 250 contatos por dia. A Meta aumenta esse limite conforme a qualidade dos envios. Se a sua lista for maior, a gente divide em lotes.</p></details>
+        <details><summary>Posso usar uma lista comprada?</summary><p>Não recomendamos. Quem nunca ouviu falar da sua empresa tende a bloquear a mensagem, e isso prejudica o seu número. O melhor resultado vem de clientes, interessados e pessoas que autorizaram o contato.</p></details>
+        <details><summary>E se o cliente não quiser mais receber?</summary><p>Ele responde pedindo para sair, e a plataforma tira esse contato das próximas campanhas. Você escolhe as palavras que ativam a saída e a mensagem de confirmação.</p></details>
+      </div>
+      <div class="cta-band">
+        <button class="btn" type="button" data-cta="section_duvidas">
+          Quero fazer disparos
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">ChatClean © <span id="year"></span> · CNPJ 57.487.327/0001-57 · <a href="#" id="privacyLink" target="_blank" rel="noopener">Política de Privacidade</a></div>
+</footer>
+
+<div class="sticky" id="sticky">
+  <button class="btn btn-block" type="button" data-cta="sticky_mobile">Quero fazer disparos</button>
+</div>
+
+<!-- Quiz -->
+<div class="quiz" id="quiz" role="dialog" aria-modal="true" aria-label="Formulário de disparos">
+  <div class="quiz-head">
+    <div class="quiz-head-row">
+      <img class="logo" src="/assets/logo-chatclean.svg" alt="ChatClean" width="2560" height="500">
+      <span class="step-count" id="stepCount"></span>
+    </div>
+    <div class="bar"><i id="barFill"></i></div>
+  </div>
+  <div class="quiz-nav">
+    <button class="link-btn" type="button" id="backBtn">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+      <span id="backLabel">Voltar</span>
+    </button>
+  </div>
+  <div class="quiz-body" id="quizBody"></div>
+</div>
+
+<script src="/js/app.js"></script>
+<script src="/js/disparos.js"></script>
+</body>
+</html>

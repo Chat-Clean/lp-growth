@@ -4,7 +4,11 @@
   var CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   var ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
   var WHATS = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.8 14.1c-.2.7-1.4 1.3-2 1.4-.5.1-1.2.1-1.9-.1-.4-.1-1-.3-1.7-.6-3-1.3-4.9-4.3-5-4.5-.2-.2-1.2-1.6-1.2-3 0-1.4.8-2.1 1-2.4.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .7.5l.9 2.2c.1.2.1.4 0 .6l-.3.6-.5.5c-.2.2-.3.4-.1.7.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.5 1.5.3.1.5.1.7-.1l.8-1c.2-.3.4-.2.7-.1l2 1c.3.1.5.2.6.3.1.1.1.7-.1 1.4Z"/></svg>';
-  var FORM_ID = 'quiz_qualificacao';
+  // Outras LPs que usam este mesmo quiz (ex.: /disparos) mudam perguntas e textos por CC_CONFIG.quiz.
+  // Sem ele, tudo abaixo vale como está: é a LP principal.
+  var Q = C.quiz || {};
+  var FORM_ID = Q.formId || 'quiz_qualificacao';
+  var LEAD_STORE = 'cc_lead' + (C.storeKey || '');
 
   $('#year').textContent = new Date().getFullYear();
   $('#privacyLink').href = C.privacyUrl;
@@ -58,6 +62,13 @@
       options: [['advocacia', 'Escritório de advocacia'], ['saude', 'Clínica / saúde'], ['varejo', 'Varejo / loja / mercado'],
                 ['servicos', 'Serviços'], ['industria', 'Indústria'], ['outro', 'Outro']] }
   ];
+  // CC_CONFIG.quiz.steps: 'id' reaproveita a pergunta acima; { id: ... } troca só o que vier nela ou cria uma nova
+  if (Q.steps) {
+    STEPS = Q.steps.map(function (s) {
+      var id = s.id || s, base = STEPS.filter(function (x) { return x.id === id; })[0];
+      return Object.assign({}, base, s.id ? s : null);
+    });
+  }
   var PHONE_STEP = { id: 'whatsapp', input: { type: 'tel', ac: 'tel-national', mode: 'numeric', ph: 'DDD + celular', ddi: true } };
   function emailOk(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v); }
 
@@ -263,11 +274,12 @@
       event_id: state.leadEventId, visitor_id: CC.visitorId, updated_at: new Date().toISOString(),
       funnel: C.funnel,
       whatsapp: phoneE164(), nome: a.nome || '', empresa: a.empresa || '', email: (a.email || '').toLowerCase(), cargo: a.cargo || '', atendentes: a.atendentes || '',
-      volume_atendimentos: a.volume_atendimentos || '', segmento: a.segmento || '', principal_dor: a.principal_dor || '',
+      volume_atendimentos: a.volume_atendimentos || '', segmento: a.segmento || '', principal_dor: a.principal_dor || Q.principalDor || '',
       attribution: CC.attr.session, first_touch: CC.attr.first,
       fbp: meta.fbp, fbc: meta.fbc, page_url: location.href, user_agent: navigator.userAgent
     };
-    CC.sset('sessionStorage', 'cc_lead', JSON.stringify(lead));
+    (Q.extraFields || []).forEach(function (k) { lead[k] = a[k] || ''; }); // perguntas próprias da LP
+    CC.sset('sessionStorage', LEAD_STORE, JSON.stringify(lead));
     // Supabase: upsert por lead_id. keepalive garante o envio mesmo se a pessoa fechar a página logo em seguida.
     if (C.supabaseUrl && C.supabaseAnonKey) {
       fetch(C.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/lp_forms_salvar_lead', {
@@ -293,7 +305,7 @@
   function disqualify(step, reason) {
     state.submitted = true;
     var lead = { stage: 'disqualified', last_step: step.id, reason: reason, nome: '' };
-    CC.sset('sessionStorage', 'cc_lead', JSON.stringify(lead));
+    CC.sset('sessionStorage', LEAD_STORE, JSON.stringify(lead));
     track('lead_desqualificado', { form_id: FORM_ID, disqualify_reason: reason, step_number: state.i + 1, step_name: step.id,
       form_time_seconds: Math.round((Date.now() - state.formStart) / 1000), cta_location: state.origin });
     try { window.cm && cm('track', 'lead_desqualificado', { motivo: reason }); } catch (e) {}
@@ -366,8 +378,8 @@
     quiz.classList.add('is-done');
     $('#barFill').style.width = '100%';
     body.innerHTML = '<div class="step analyzing"><div class="spinner" aria-hidden="true"></div>' +
-      '<h2>Montando o seu diagnóstico</h2><ul>' +
-      ['Tamanho da sua equipe', 'Perfil do seu segmento', 'Principal dor do atendimento']
+      '<h2>' + (Q.analyzingTitle || 'Montando o seu diagnóstico') + '</h2><ul>' +
+      (Q.analyzingItems || ['Tamanho da sua equipe', 'Perfil do seu segmento', 'Principal dor do atendimento'])
         .map(function (t) { return '<li>' + CHECK + '<span>' + t + '</span></li>'; }).join('') + '</ul></div>';
     quiz.scrollTop = 0;
     setTimeout(function () { showDone(lead, false); }, 2000);
@@ -484,14 +496,14 @@
     $('#sticky').style.display = 'none';
     var first = lead.nome.split(/\s+/)[0];
     first = first.charAt(0).toUpperCase() + first.slice(1);
-    var msg = 'Olá! Acabei de preencher o diagnóstico de atendimento no site da ChatClean.\n\n' +
+    var msg = (Q.whatsappText || 'Olá! Acabei de preencher o diagnóstico de atendimento no site da ChatClean.') + '\n\n' +
       'Nome: ' + lead.nome + (lead.empresa ? '\nEmpresa: ' + lead.empresa : '');
     var wa = (C.whatsappLink || 'https://wa.me/' + C.whatsappNumber) + '?text=' + encodeURIComponent(msg);
 
     body.innerHTML = '<div class="step done">' +
       '<div class="check">' + CHECK + '</div>' +
       '<h2>Recebemos suas respostas, ' + escapeHtml(first) + '</h2>' +
-      '<p>Nosso time vai entrar em contato com o seu diagnóstico completo.</p>' +
+      '<p>' + (Q.doneText || 'Nosso time vai entrar em contato com o seu diagnóstico completo.') + '</p>' +
       '<div class="wa-box"><p>Se preferir, você já pode falar com a gente agora pelo WhatsApp.</p>' +
       '<a class="btn btn-block" id="waBtn" href="' + wa + '" target="_blank" rel="noopener">' + WHATS + 'Falar agora no WhatsApp</a></div>' +
       '<p class="protocol">Protocolo ' + escapeHtml(lead.lead_id) + '</p></div>';
@@ -522,7 +534,7 @@
   /* ---------------- Retomada na mesma sessão ----------------
      Completo: volta para a tela final sem disparar generate_lead de novo.
      Desqualificado: volta para a tela de encerramento. Parcial: retoma na primeira etapa ainda sem resposta. */
-  var savedLead = JSON.parse(CC.sget('sessionStorage', 'cc_lead') || 'null');
+  var savedLead = JSON.parse(CC.sget('sessionStorage', LEAD_STORE) || 'null');
   if (savedLead && savedLead.stage === 'complete') {
     state.submitted = true; state.started = true; showDone(savedLead, true);
   } else if (savedLead && savedLead.stage === 'disqualified') {

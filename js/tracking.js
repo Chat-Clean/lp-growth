@@ -37,10 +37,12 @@ window.dataLayer = window.dataLayer || [];
   // ID do visitante (persistente) e ID do lead (um por sessão de preenchimento)
   var visitorId = sget('localStorage', 'cc_visitor_id');
   if (!visitorId) { visitorId = uid('v'); sset('localStorage', 'cc_visitor_id', visitorId); }
-  var leadId = sget('sessionStorage', 'cc_lead_id');
+  // Cada LP do domínio guarda o próprio lead (CC_CONFIG.storeKey), para uma não sobrescrever o lead da outra na mesma aba
+  var LEAD_KEY = 'cc_lead_id' + (C.storeKey || '');
+  var leadId = sget('sessionStorage', LEAD_KEY);
   if (!leadId) {
     leadId = 'CC-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 5).toUpperCase();
-    sset('sessionStorage', 'cc_lead_id', leadId);
+    sset('sessionStorage', LEAD_KEY, leadId);
   }
 
   // Cookies do Meta. Se o _fbc ainda não existe mas veio fbclid, monta no formato oficial.
