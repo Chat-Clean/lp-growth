@@ -1,8 +1,12 @@
-// LP Forms ChatClean: envia ao CRM ChatClean (API Push), com nota interna e etiqueta, os leads do formulário da LP
+// LP Forms ChatClean: envia ao CRM ChatClean, com nota interna e etiqueta, os leads do formulário da LP
 // (lp_forms_leads) e os do formulário nativo da Meta (ig_forms_leads, gravados pela função ig-forms-webhook).
 // Chamada a cada minuto pelo pg_cron (ver migrations/20261008_lp_forms_cron.sql).
 //
 // Segredos da função (Supabase > Edge Functions > Secrets):
+//   CHATCLEAN_V2_TOKEN  token de acesso de um administrador na plataforma nova (chat.chatclean.com.br). Com ele, tudo sai
+//                       por ela (crm-v2.ts); sem ele, a função continua na plataforma antiga, pela CHATCLEAN_PUSH_URL.
+//   CHATCLEAN_V2_VENDEDORES ids dos usuários do rodízio, em ordem (padrão: 13,14 = Roni, Lucas)
+//   FERIADOS            feriados extras, como na IA ("2027-02-09=Carnaval,06-24"). Os nacionais fixos já contam.
 //   CHATCLEAN_PUSH_URL  URL autenticada da API Push do canal, com o ?token=...  (obrigatório)
 //   MODO_TESTE          "false" liga o envio de template. Qualquer outro valor (ou ausente) = só nota interna.
 //   TEMPLATE_PARCIAL    hsmId do template para quem parou no meio (hoje: comercialretomada3, 2090372418499426)
@@ -13,10 +17,11 @@
 //   TEMPLATE_IG         hsmId do template para os leads do formulário da Meta (vazio = só nota interna)
 //   ETIQUETA_IG         nome da etiqueta dos leads do formulário da Meta (vazio = a fila de etiqueta deles espera)
 //   ETIQUETA_IG_ID      id dessa etiqueta na plataforma (opcional, só para conferência)
-//   NYXELFY_WEBHOOK_URL webhook que recebe o body de cada lead (LP e Meta). Sem ele o envio falha e tenta de novo depois.
-//   PLANILHA_WEBHOOK_URL webhook do n8n que grava cada lead na planilha do Google (Leads dos Formulários). Idem.
-//   (As duas URLs ficam só nos segredos: este repositório é público e o endereço delas funciona como senha.)
+//   PLANILHA_WEBHOOK_URL webhook do n8n que grava cada lead na planilha do Google (Leads dos Formulários).
+//                       Sem ele o envio falha e tenta de novo depois. Fica só no segredo: este repositório é público.
 // SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY já existem em toda Edge Function.
+
+import { comercialAtende, criarCrmV2, entregarNaAbertura, enviarLead, type Template } from "./crm-v2.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -30,9 +35,18 @@ const ETIQUETA_LP_ID = (Deno.env.get("ETIQUETA_LP_ID") ?? "").trim() || "1062";
 const TEMPLATE_IG = (Deno.env.get("TEMPLATE_IG") ?? "").trim();
 const ETIQUETA_IG = (Deno.env.get("ETIQUETA_IG") ?? "").trim();
 const ETIQUETA_IG_ID = (Deno.env.get("ETIQUETA_IG_ID") ?? "").trim();
-const NYXELFY_URL = (Deno.env.get("NYXELFY_WEBHOOK_URL") ?? "").trim();
-const PLANILHA_URL = (Deno.env.get("PLANILHA_WEBHOOK_URL") ?? "").trim();
+// PLANILHA_URL_PADRAO vem da entrada publicada no Supabase (ver LEIAME.md desta pasta): o endereço não entra no repositório.
+const PLANILHA_URL = (Deno.env.get("PLANILHA_WEBHOOK_URL") ?? "").trim() ||
+  ((globalThis as Record<string, unknown>).PLANILHA_URL_PADRAO as string | undefined ?? "");
 const TEMPLATE_NO_EXPEDIENTE = (Deno.env.get("TEMPLATE_NO_EXPEDIENTE") ?? "").toLowerCase() === "true";
+
+// Plataforma nova: conta 56972, canal 76 (ChatClean Oficial WhatsApp). A etiqueta e os templates são pelo nome.
+const V2_TOKEN = (Deno.env.get("CHATCLEAN_V2_TOKEN") ?? "").trim();
+const V2_ETIQUETA_LP = "lead-lp-forms";
+const V2_VENDEDORES = ((Deno.env.get("CHATCLEAN_V2_VENDEDORES") ?? "").trim() || "13,14")
+  .split(",").map((v) => Number(v.split(":")[0])).filter((n) => Number.isInteger(n) && n > 0);
+const FERIADOS = Deno.env.get("FERIADOS") ?? "";
+const crmV2 = V2_TOKEN ? criarCrmV2({ url: "https://chat.chatclean.com.br", conta: 56972, canal: 76, token: V2_TOKEN }) : null;
 
 type Etiqueta = { nome: string; id: string };
 const ETQ_LP: Etiqueta = { nome: ETIQUETA_LP, id: ETIQUETA_LP_ID };
@@ -51,19 +65,10 @@ function dataDoFormulario(d: Lead): string {
   return quando.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Fortaleza" });
 }
 
-// Expediente do Comercial: seg a sex, 8h46 às 18h00, horário de Fortaleza (mesma janela do plantão da IA, spec 0008).
-// Dentro dele o comercial abre a conversa com o template dele, então aqui vai só a nota interna.
-// Fora dele o template segue: a resposta do lead abre a janela de 24h e a IA atende.
-// Feriado ainda conta como expediente (o plantão da IA também não trata feriado nesta etapa).
+// Dentro do expediente do Comercial (seg a sex, 8h46 às 18h00, fora feriado: mesma regra do plantão da IA) o comercial
+// abre a conversa, então aqui vai só a nota. Fora dele vai o template: a resposta do lead abre a janela e a IA atende.
 function dentroDoExpediente(agora = new Date()): boolean {
-  if (TEMPLATE_NO_EXPEDIENTE) return false;
-  const p = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Fortaleza", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false,
-  }).formatToParts(agora);
-  const get = (t: string) => p.find((x) => x.type === t)?.value ?? "";
-  if (["Sat", "Sun"].includes(get("weekday"))) return false;
-  const minutos = (Number(get("hour")) % 24) * 60 + Number(get("minute"));
-  return minutos >= 8 * 60 + 46 && minutos < 18 * 60;
+  return !TEMPLATE_NO_EXPEDIENTE && comercialAtende(agora, FERIADOS);
 }
 
 // Cargo (LP principal desde 02/12). "Não tenho empresa" vira stage disqualified e não chega aqui.
@@ -248,6 +253,115 @@ async function tentarEtiqueta(d: Lead, respostaPush: unknown, contarTentativa = 
   }
 }
 
+/* ---------------- Plataforma nova ---------------- */
+
+// Cada grupo tem o próprio rodízio, com os mesmos nomes que a IA usa.
+const grupoDoLead = (d: Lead) => d.leadgen_id ? "meta" : (d.tipo_envio ?? d.stage) === "complete" ? "completo" : "parcial";
+
+async function vendedorDaVez(numero: string, origem: string): Promise<number | null> {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/crm_vendedor_da_vez`, {
+    method: "POST", headers: dbHeaders, body: JSON.stringify({ p_whatsapp: numero, p_vendedores: V2_VENDEDORES, p_origem: origem }),
+  });
+  if (!r.ok) throw new Error(`rodizio respondeu ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  return await r.json();
+}
+
+async function passosDo(tabela: string, chave: string, id: string): Promise<Lead> {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/${tabela}?select=crm_passos&${chave}=eq.${encodeURIComponent(id)}`, { headers: dbHeaders });
+  if (!r.ok) throw new Error(`leitura dos passos respondeu ${r.status}`);
+  return (await r.json())[0]?.crm_passos ?? {};
+}
+
+function templateV2(d: Lead): Template {
+  const nome = (d.nome ?? "").toString().trim().split(/\s+/)[0] || "tudo bem";
+  if (d.tipo_envio === "complete") {
+    const data = dataDoFormulario(d);
+    return {
+      nome: "comercialretomada2", params: [nome, CONTEXTO_COMPLETO, data],
+      texto: `Olá ${nome},\nSua solicitação sobre ${CONTEXTO_COMPLETO}, feita em ${data}, ainda está aguardando retorno.\nNosso time está disponível para continuar o atendimento quando você quiser.`,
+    };
+  }
+  return {
+    nome: "comercialretomada3", params: [nome, CONTEXTO_PARCIAL],
+    texto: `Olá, ${nome}. Notamos que seu atendimento com ${CONTEXTO_PARCIAL} ficou parado.\nDeseja continuar de onde parou?`,
+  };
+}
+
+async function processarV2(d: Lead) {
+  const envio = montarEnvio(d);
+  const numero = envio.payload.number as string;
+  try {
+    if (!envio.numeroValido) throw new Error("numero de WhatsApp fora do formato 55 + DDD + numero");
+    // Quem já recebeu o aviso de parcial e depois concluiu recebe só a nota, como na plataforma antiga.
+    const semTemplate = MODO_TESTE || (d.tipo_envio === "complete" && !!d.crm_partial_sent_at);
+    const r = await enviarLead(crmV2!, {
+      numero, nome: d.nome ?? undefined, nota: envio.payload.note.body, chave: d.tipo_envio, etiqueta: V2_ETIQUETA_LP,
+      template: semTemplate ? null : templateV2(d),
+      passos: await passosDo("lp_forms_leads", "lead_id", d.lead_id), expediente: comercialAtende(new Date(), FERIADOS),
+    }, () => vendedorDaVez(numero, grupoDoLead(d)), (campos) => atualizarLead(d.lead_id, campos));
+    await atualizarLead(d.lead_id, {
+      ...r.campos, [envio.campoEnviado]: new Date().toISOString(), crm_last_error: null,
+      crm_etiqueta_erro: r.erroEtiqueta, ...(r.erroEtiqueta ? {} : { crm_etiqueta_at: new Date().toISOString() }),
+    });
+    return { lead_id: d.lead_id, tipo: d.tipo_envio, conversa: r.conversa, modo: r.modo, ok: true, etiqueta: r.erroEtiqueta ?? "ok" };
+  } catch (e) {
+    const erro = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+    await atualizarLead(d.lead_id, { crm_attempts: (d.crm_attempts ?? 0) + 1, crm_last_error: erro });
+    return { lead_id: d.lead_id, tipo: d.tipo_envio, ok: false, erro };
+  }
+}
+
+// Só os leads que já saíram pela plataforma nova (têm conversa): os antigos não são retomados.
+async function processarEtiquetaV2(d: Lead) {
+  try {
+    const c = await crmV2!.contato((d.whatsapp ?? "").toString().replace(/\D/g, ""), d.nome ?? undefined);
+    await crmV2!.etiquetar("contacts", c.id, V2_ETIQUETA_LP);
+    await atualizarLead(d.lead_id, { crm_etiqueta_at: new Date().toISOString(), crm_etiqueta_erro: null });
+    return { lead_id: d.lead_id, etiqueta: "ok" };
+  } catch (e) {
+    const erro = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+    await atualizarLead(d.lead_id, { crm_etiqueta_tentativas: (d.crm_etiqueta_tentativas ?? 0) + 1, crm_etiqueta_erro: erro });
+    return { lead_id: d.lead_id, etiqueta: erro };
+  }
+}
+
+async function processarIgV2(d: Lead) {
+  const envio = montarEnvioIg(d);
+  const numero = envio.payload.number as string;
+  try {
+    if (!envio.numeroValido) throw new Error("lead sem WhatsApp no formato 55 + DDD + número (o formulário pede telefone?)");
+    const r = await enviarLead(crmV2!, {
+      numero, nome: d.nome ?? undefined, nota: envio.payload.note.body, chave: "meta", template: null,
+      passos: await passosDo("ig_forms_leads", "leadgen_id", d.leadgen_id), expediente: comercialAtende(new Date(), FERIADOS),
+    }, () => vendedorDaVez(numero, "meta"), (campos) => atualizarIg(d.leadgen_id, campos));
+    await atualizarIg(d.leadgen_id, { ...r.campos, crm_sent_at: new Date().toISOString(), crm_last_error: null });
+    return { leadgen_id: d.leadgen_id, conversa: r.conversa, modo: r.modo, ok: true };
+  } catch (e) {
+    const erro = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+    await atualizarIg(d.leadgen_id, { crm_attempts: (d.crm_attempts ?? 0) + 1, crm_last_error: erro });
+    return { leadgen_id: d.leadgen_id, ok: false, erro };
+  }
+}
+
+async function aberturaV2() {
+  const agora = new Date();
+  if (!comercialAtende(agora, FERIADOS)) return [];
+  const desde = new Date(agora.getTime() - 7 * 864e5).toISOString();
+  const saida: unknown[] = [];
+  for (const [tabela, chave] of [["lp_forms_leads", "lead_id"], ["ig_forms_leads", "leadgen_id"]]) {
+    const fila = await lerFila(`${tabela}?crm_conversa_id=not.is.null&crm_entregue_em=is.null&created_at=gte.${desde}&order=created_at`);
+    for (const d of fila) {
+      try {
+        const campos = await entregarNaAbertura(crmV2!, d.crm_conversa_id, agora, () => vendedorDaVez(d.whatsapp ?? "", grupoDoLead(d)));
+        if (!campos) continue;
+        await atualizar(tabela, chave, d[chave], campos);
+        saida.push({ id: d[chave], vendedor: campos.crm_vendedor_id });
+      } catch (e) { console.error("abertura", d[chave], e instanceof Error ? e.message : String(e)); }
+    }
+  }
+  return saida;
+}
+
 async function processar(d: Lead) {
   const envio = montarEnvio(d);
   try {
@@ -361,27 +475,29 @@ async function processarEtiquetaIg(d: Lead) {
 }
 
 async function lerFila(view: string): Promise<Lead[]> {
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/${view}?select=*&limit=20`, { headers: dbHeaders });
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/${view}${view.includes("?") ? "&" : "?"}select=*&limit=20`, { headers: dbHeaders });
   if (!r.ok) { console.error("falha ao ler", view, r.status, await r.text()); return []; }
   return await r.json();
 }
 
-/* ---------------- Webhook da Nyxelfy e planilha do Google (todo lead de formulário, LP e Meta) ----------------
-   Independe do CRM: roda mesmo sem CHATCLEAN_PUSH_URL. A LP reenvia quando o estágio ou a etapa muda
+/* ---------------- Planilha do Google (todo lead de formulário, LP e Meta) ----------------
+   O webhook da Growth (Nyxelfy) saiu em 24/12/2026: não há mais vínculo com eles. As colunas e views de controle
+   mantêm o nome nyxelfy_*, mas hoje só dizem o que já foi para a planilha.
+   Independe do CRM: roda mesmo sem o token da plataforma. A LP reenvia quando o estágio ou a etapa muda
    (nyxelfy_estado difere de "stage|etapa"); a Meta envia uma vez (nyxelfy_enviado_em nulo).
    Controle nas views lp_forms_leads_nyxelfy_pendentes e ig_forms_leads_nyxelfy_pendentes (até 5 tentativas).
-   Cada lead vai primeiro à planilha (n8n, que grava por upsert: repetir não duplica linha) e depois à Nyxelfy. */
+   A planilha grava por upsert (n8n): repetir não duplica linha. */
 
 const STATUS_LP: Record<string, string> = {
   partial: "parou no meio do formulário", complete: "preencheu o formulário completo", disqualified: "desqualificado",
 };
 const semNulos = (o: Lead): Lead => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
 
-function estadoNyx(d: Lead): string {
+function estadoPlanilha(d: Lead): string {
   return `${d.stage}|${(d.last_step ?? "").toString().replace(/_digitando$/, "")}`;
 }
 
-function corpoNyxLp(d: Lead) {
+function corpoPlanilhaLp(d: Lead) {
   const A = d.attribution ?? {};
   const F = d.first_touch ?? {};
   // deno-lint-ignore no-unused-vars
@@ -409,7 +525,7 @@ function corpoNyxLp(d: Lead) {
   };
 }
 
-function corpoNyxIg(d: Lead) {
+function corpoPlanilhaIg(d: Lead) {
   // deno-lint-ignore no-unused-vars
   const { nyxelfy_enviado_em, nyxelfy_tentativas, nyxelfy_erro, ...lead } = d;
   return {
@@ -426,15 +542,13 @@ async function postarJson(url: string, nome: string, corpo: unknown) {
   });
   if (!r.ok) throw new Error(`${nome} respondeu ${r.status}: ${(await r.text()).slice(0, 200)}`);
 }
-const postarNyx = (corpo: unknown) => postarJson(NYXELFY_URL, "webhook", corpo);
 const postarPlanilha = (corpo: unknown) => postarJson(PLANILHA_URL, "planilha", corpo);
 
-async function processarNyxLp(d: Lead) {
-  const estado = estadoNyx(d);
+async function planilhaLp(d: Lead) {
+  const estado = estadoPlanilha(d);
   try {
-    const corpo = corpoNyxLp(d);
+    const corpo = corpoPlanilhaLp(d);
     await postarPlanilha(corpo);
-    await postarNyx(corpo);
     await atualizarLead(d.lead_id, { nyxelfy_estado: estado, nyxelfy_enviado_em: new Date().toISOString(), nyxelfy_tentativas: 0, nyxelfy_erro: null });
     return { lead_id: d.lead_id, estado, ok: true };
   } catch (e) {
@@ -444,11 +558,10 @@ async function processarNyxLp(d: Lead) {
   }
 }
 
-async function processarNyxIg(d: Lead) {
+async function planilhaIg(d: Lead) {
   try {
-    const corpo = corpoNyxIg(d);
+    const corpo = corpoPlanilhaIg(d);
     await postarPlanilha(corpo);
-    await postarNyx(corpo);
     await atualizarIg(d.leadgen_id, { nyxelfy_enviado_em: new Date().toISOString(), nyxelfy_tentativas: 0, nyxelfy_erro: null });
     return { leadgen_id: d.leadgen_id, ok: true };
   } catch (e) {
@@ -458,15 +571,15 @@ async function processarNyxIg(d: Lead) {
   }
 }
 
-// Cada lead sai um de cada vez, na ordem de chegada: o webhook recebe os eventos do mesmo lead na sequência certa.
-async function enviarNyxelfy() {
+// Cada lead sai um de cada vez, na ordem de chegada: a planilha recebe os eventos do mesmo lead na sequência certa.
+async function enviarPlanilha() {
   const lp: unknown[] = [];
   const ig: unknown[] = [];
   try {
-    for (const d of await lerFila("lp_forms_leads_nyxelfy_pendentes")) lp.push(await processarNyxLp(d));
-    for (const d of await lerFila("ig_forms_leads_nyxelfy_pendentes")) ig.push(await processarNyxIg(d));
+    for (const d of await lerFila("lp_forms_leads_nyxelfy_pendentes")) lp.push(await planilhaLp(d));
+    for (const d of await lerFila("ig_forms_leads_nyxelfy_pendentes")) ig.push(await planilhaIg(d));
   } catch (e) {
-    console.error("nyxelfy", e instanceof Error ? e.message : String(e));
+    console.error("planilha", e instanceof Error ? e.message : String(e));
   }
   return { lp, ig };
 }
@@ -483,10 +596,22 @@ async function autorizado(req: Request): Promise<boolean> {
 
 Deno.serve(async (req) => {
   if (!(await autorizado(req))) return new Response("nao autorizado", { status: 401 });
-  // Planilha e webhook da Nyxelfy primeiro: não dependem do CRM, e uma falha deles não trava os envios abaixo.
-  const nyxelfy = await enviarNyxelfy();
+  // Planilha primeiro: não depende do CRM, e uma falha dela não trava os envios abaixo.
+  const planilha = await enviarPlanilha();
+  if (crmV2) {
+    // Só a fila de quem já tem conversa na plataforma nova: etiqueta que falhou no envio.
+    const refazer = await lerFila("lp_forms_leads?crm_conversa_id=not.is.null&crm_etiqueta_at=is.null&crm_etiqueta_tentativas=lt.5&crm_etiqueta_erro=not.is.null");
+    const etiquetas = await Promise.all(refazer.map(processarEtiquetaV2));
+    // Um de cada vez: o mesmo telefone pode estar duas vezes na fila, e assim não nascem duas conversas.
+    const resultados: unknown[] = [];
+    for (const d of await lerFila("lp_forms_leads_pendentes")) resultados.push(await processarV2(d));
+    const meta: unknown[] = [];
+    for (const d of await lerFila("ig_forms_leads_pendentes")) meta.push(await processarIgV2(d));
+    const abertura = await aberturaV2();
+    return Response.json({ plataforma: "v2", modo_teste: MODO_TESTE, processados: resultados.length, resultados, etiquetas, meta, abertura, planilha });
+  }
   // Sem a URL do Push nada é enviado e os leads continuam na fila, esperando a configuração.
-  if (!PUSH_URL) return Response.json({ aguardando: "segredo CHATCLEAN_PUSH_URL ainda nao configurado", processados: 0, nyxelfy });
+  if (!PUSH_URL) return Response.json({ aguardando: "segredo CHATCLEAN_PUSH_URL ainda nao configurado", processados: 0, planilha });
 
   // Primeiro a fila de etiqueta, depois os envios: assim um lead enviado agora não é etiquetado duas vezes na mesma execução.
   const re = await fetch(`${SUPABASE_URL}/rest/v1/lp_forms_leads_etiquetar?select=*&limit=20`, { headers: dbHeaders });
@@ -503,5 +628,5 @@ Deno.serve(async (req) => {
   const etiquetasIg = ETIQUETA_IG ? await Promise.all((await lerFila("ig_forms_leads_etiquetar")).map(processarEtiquetaIg)) : [];
   const resultadosIg = await Promise.all((await lerFila("ig_forms_leads_pendentes")).map(processarIg));
 
-  return Response.json({ modo_teste: MODO_TESTE, processados: resultados.length, resultados, etiquetas, meta: { resultados: resultadosIg, etiquetas: etiquetasIg }, nyxelfy });
+  return Response.json({ modo_teste: MODO_TESTE, processados: resultados.length, resultados, etiquetas, meta: { resultados: resultadosIg, etiquetas: etiquetasIg }, planilha });
 });
